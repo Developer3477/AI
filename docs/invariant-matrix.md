@@ -5,7 +5,7 @@
 | Invariant | Test / evidence | Status |
 |---|---|---|
 | WebAuthn registration/login verifies signatures, challenge, RP and origin | `tests/security/test_webauthn_virtual_authenticator.py`; protocol-level CBOR/COSE virtual authenticator | Pass |
-| Browser real-UI passkey/TOTP/step-up uses virtual authenticator | Dedicated CI step must run `.venv/bin/python scripts/run_browser_e2e.py tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke`; runner enforces exactly one collected, one run, zero skipped | **NOT RUN** until explicit step passes; earlier unittest-discovery CI is not evidence |
+| Browser real-UI passkey/TOTP/step-up uses virtual authenticator | CI run `50119575391`, job `test`, step `Run explicit Playwright browser E2E (no skips allowed)`; exact path `tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke` | **PASS** on `f2ce1dc`; runner requires one collected/run, zero skipped, zero failures. Output line: `PASS: tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke (1 collected, 1 run, 0 skipped)` |
 | Owner login requires passkey first, then TOTP before session | `test_passkey_totp_stepup_and_replay_guards` | Pass |
 | TOTP RFC 6238 vectors, no replay | `test_rfc6238_sha1_vectors`, `test_totp_replay_rejected` | Pass |
 | TOTP seed encrypted at rest, authenticated, and rewrapped on master rotation | `test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart` on disposable SQLite DB | Pass locally; subprocess proves old key fails/new key readiness, fresh authenticator completes passkey + TOTP login |
@@ -32,7 +32,7 @@
 |---|---|---|
 | Live Ollama inference, response provenance, usage, audit, daily-cap denial, ledger validation, prompt redaction | Smoke against real local model on target host | Pending owner; not available in build sandbox |
 | Real owner passkey + TOTP enrollment and offline recovery storage | Owner performs locally; tests login, recovery, and destructive step-up; never send secrets in chat | Pending owner |
-| Explicit Playwright E2E within required GitHub Actions `test` check | Named dedicated step runs exact path and fails if skipped or uncollected | NOT RUN; new workflow step awaiting CI execution |
+| Explicit Playwright E2E within required GitHub Actions `test` check | Dedicated step runs exact path and fails if skipped or uncollected | Pass: run `50119575391`, check `test`; raw log archive unavailable to API client, runner guard and successful step establish no skip |
 | Master key after rotation | Update external secret manager before service restart; perform controlled restart/readiness check | Disposable instance test passes; installed-service procedure pending owner |
 | Required `test` branch protection check | Repository ruleset configuration | Owner-managed; do not change GitHub rulesets |
 | External audit anchoring, bounded concurrency, backup/restore | Later hardening; hash-chain tests do not claim these controls | Not implemented |
