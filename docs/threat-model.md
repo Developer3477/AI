@@ -30,8 +30,10 @@ Owner passkeys/public credentials, TOTP seed, master encryption key, one-time bo
 | Provider URL SSRF/redirect | Only exact loopback root endpoint accepted; all redirects refused | provider endpoint and redirect tests |
 
 ## Known limitations
-- Earlier CI installed Chromium and passed unittest discovery, but the browser E2E was not run as a dedicated no-skip step; **CI browser E2E = NOT RUN** until the newly added explicit runner step proves exact collection and pass.
-- Live Ollama on target hardware and real owner passkey/TOTP/recovery verification remain pending. Fake-provider tests are not accepted as live inference evidence.
+- Earlier CI installed Chromium and passed unittest discovery, but the browser E2E was not run as a dedicated no-skip step; **CI browser E2E = NOT RUN** until the explicit workflow step proves exact collection and pass. The workflow-step patch is local only pending workflow-file permission.
+- **Live Ollama smoke test = pending owner.** Real target hardware/model, provenance, usage, audit/ledger, cap denial, and prompt-redaction evidence is outstanding; fake-provider tests are not accepted.
+- **Owner passkey/TOTP/recovery verification = pending owner.** Owner must locally test enrollment, login, step-up and recovery, with the recovery code stored offline/off-host.
+- **Branch protection required check = owner-managed.** Do not modify repository rulesets.
 - Master-secret rewrap updates this process only. Operator must update the external `GATEWAY_MASTER_KEY` store before restart and verify production readiness after restart. There is no automated service-manager secret rotation.
 - Tenant deletion is soft deactivation, not erasure of historical ledger/audit records. Owner tier cannot be deactivated.
 - API keys are hashed but not peppered. The ledger/audit chains are not externally anchored: an attacker with DB write access can rewrite history and recompute hashes.
