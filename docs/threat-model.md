@@ -30,7 +30,7 @@ Owner passkeys/public credentials, TOTP seed, master encryption key, one-time bo
 | Provider URL SSRF/redirect | Only exact loopback root endpoint accepted; all redirects refused | provider endpoint and redirect tests |
 
 ## Known limitations
-- **CI browser E2E = PASS** on run `50119575391`, job `test`, explicit step `Run explicit Playwright browser E2E (no skips allowed)`. The no-skip runner invokes `tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke` and exits successfully only for 1 collected/run, 0 skipped, and no failures. The raw log archive could not be downloaded by this API client (EOF), but step status and runner contract are verified.
+- **CI browser E2E = PASS** on run `50124905898`, job `test`, explicit step `Run explicit Playwright browser E2E (no skips allowed)`. GitHub check annotation verified: `PASS: tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke (1 collected, 1 run, 0 skipped)`. The raw log archive endpoint returned EOF, but exact pass evidence is available from the annotation.
 - **Live Ollama smoke test = pending owner.** Real target hardware/model, provenance, usage, audit/ledger, cap denial, and prompt-redaction evidence is outstanding; fake-provider tests are not accepted.
 - **Owner passkey/TOTP/recovery verification = pending owner.** Owner must locally test enrollment, login, step-up and recovery, with the recovery code stored offline/off-host.
 - **Branch protection required check = owner-managed.** Do not modify repository rulesets.

@@ -3,7 +3,7 @@
 | Severity | Risk | Mitigation / status |
 |---|---|---|
 | Critical until gate evidence | Live Ollama and real owner enrollment not verified on target hardware | Keep PR draft; fake providers do not close this. Owner tests localhost auth; live smoke remains mandatory. |
-| Resolved for CI execution; raw output retrieval pending | Dedicated no-skip browser step succeeded in required `test` run `50119575391` on `f2ce1dc`; GitHub's raw log endpoint returned EOF, so exact pass line is not independently observed. Runner notice annotation change is pending its next CI run. | Preserve run/check evidence; verify annotation on the next run. Required-check rules are owner-managed. |
+| Resolved for CI execution | Dedicated no-skip browser step and required `test` passed on run `50124905898`; exact `PASS: ... (1 collected, 1 run, 0 skipped)` output retrieved from the GitHub check annotation. Raw log endpoint still returns EOF, but is no longer needed for exact proof. | Preserve the run/check evidence. Required-check rules remain owner-managed. |
 | High | Master-key rotation can desynchronize DB ciphertext from service-manager key on restart | Rewrap is transactional and in-memory key switches only after commit; operator must update external secret store before restart. Do not restart until updated. |
 | High | Localhost services can be attacked by hostile local processes | Loopback, exact Host/Origin, WebAuthn challenge checks; multi-user host hardening remains open. |
 | High | Host/DB compromise permits tenant and audit/ledger rewrite | Restrict DB and key permissions; AES-GCM TOTP seed encryption; hash chain is tamper-evident but not externally anchored. |
