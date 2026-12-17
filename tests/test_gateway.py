@@ -5,6 +5,9 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+import io
+from contextlib import redirect_stdout
+from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
@@ -34,7 +37,7 @@ class GatewayTests(unittest.TestCase):
         self.owner_key = self.keys[0]["api_key"]
         self.free = self.keys[1]
         self.owner_token = "owner-test-secret"
-        self.patcher = patch.object(gateway_server, "OWNER_TOKEN", self.owner_token)
+        self.patcher = patch.object(gateway_server, "ADMIN_DEV_BEARER", self.owner_token)
         self.patcher.start()
         self.server = create_server("127.0.0.1", 0, self.store, FakeProvider())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -61,6 +64,11 @@ class GatewayTests(unittest.TestCase):
                 return response.status, response.headers, json.loads(response.read())
         except HTTPError as exc:
             return exc.code, exc.headers, json.loads(exc.read())
+
+    def test_no_wildcard_cors_headers(self):
+        status, headers, _ = self.request("/healthz")
+        self.assertEqual(status, 200)
+        self.assertIsNone(headers.get("Access-Control-Allow-Origin"))
 
     def test_auth_and_tenant_scope(self):
         status, _, result = self.request("/v1/models")
@@ -160,6 +168,22 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(outcomes.count("ok"), 1)
         self.assertEqual(outcomes.count("blocked"), 7)
 
+    def test_parallel_http_requests_cannot_exceed_daily_cap(self):
+        limited = self.store.create_tenant("parallel", 120)
+        count = 24
+        barrier = threading.Barrier(count)
+        def invoke(_):
+            barrier.wait()
+            return self.request("/v1/chat/completions", key=limited["api_key"], body={
+                "messages": [{"role": "user", "content": "race"}], "max_tokens": 20
+            }, method="POST")[0]
+        with ThreadPoolExecutor(max_workers=count) as pool:
+            statuses = list(pool.map(invoke, range(count)))
+        self.assertIn(429, statuses)
+        with self.store.connect() as db:
+            total = db.execute("SELECT COALESCE(SUM(input_tokens+output_tokens),0) FROM ledger WHERE tenant_id=?", (limited["tenant_id"],)).fetchone()[0]
+        self.assertLessEqual(total, 120)
+
     def test_ledger_chain_detects_tampering(self):
         rid = self.store.reserve(self.free["tenant_id"], "tamper", 10)
         self.store.settle(rid, tenant_id=self.free["tenant_id"], request_id="tamper", provider="local", model="m", input_tokens=2, output_tokens=1)
@@ -185,9 +209,12 @@ class GatewayTests(unittest.TestCase):
 
     def test_prompt_not_persisted(self):
         secret_prompt = "distinctive confidential prompt 981247"
-        self.request("/v1/chat/completions", key=self.free["api_key"], body={
-            "messages": [{"role": "user", "content": secret_prompt}], "max_tokens": 10
-        }, method="POST")
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.request("/v1/chat/completions", key=self.free["api_key"], body={
+                "messages": [{"role": "user", "content": secret_prompt}], "max_tokens": 10
+            }, method="POST")
+        self.assertNotIn(secret_prompt, output.getvalue())
         with self.store.connect() as db:
             for table in ("audit", "ledger", "reservations", "tenants", "api_keys"):
                 for row in db.execute(f"SELECT * FROM {table}"):

@@ -1,7 +1,7 @@
 # Runbook (development M0)
 
 ## Requirements and start
-Python 3.11+. Ollama is optional for startup and required to answer inference requests. Set a strong `GATEWAY_OWNER_TOKEN` in the process environment; never put it in Git or chat.
+Python 3.11+. Ollama is optional for startup and required to answer inference requests. For development only, set a strong `ADMIN_DEV_BEARER`; never put it in Git or chat. `GATEWAY_MODE=production` is refused by both the CLI server entry point and server factory until owner WebAuthn + TOTP auth is implemented. This slice is not a production deployment.
 
 1. `python3 -m apps.api.gateway.cli init --db ./state/gateway.sqlite3`
 2. Copy the one-time owner and free-tenant API keys into the intended local secret store; bootstrap writes them to stdout once.

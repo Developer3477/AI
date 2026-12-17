@@ -13,7 +13,7 @@ from .provider import OllamaProvider, ProviderError
 from .storage import Storage, digest
 
 DB_PATH = os.environ.get("GATEWAY_DB", "./state/gateway.sqlite3")
-OWNER_TOKEN = os.environ.get("GATEWAY_OWNER_TOKEN", "")
+ADMIN_DEV_BEARER = os.environ.get("ADMIN_DEV_BEARER", "")
 MODEL = os.environ.get("GATEWAY_OLLAMA_MODEL", "qwen2.5:0.5b")
 MAX_REQUEST_BYTES = int(os.environ.get("GATEWAY_MAX_REQUEST_BYTES", "1048576"))
 MAX_OUTPUT_TOKENS = int(os.environ.get("GATEWAY_MAX_OUTPUT_TOKENS", "2048"))
@@ -23,6 +23,12 @@ def estimate_tokens(messages: list[dict]) -> int:
     # Admission upper bound rather than a tokenizer estimate: UTF-8 bytes plus
     # fixed chat-template headroom. Actual model counts are recorded on settlement.
     return max(1, sum(len(message["content"].encode("utf-8")) + 32 for message in messages))
+
+
+class GatewayHTTPServer(ThreadingHTTPServer):
+    # Absorb the bounded local burst used by concurrent quota reservations.
+    # This is not a substitute for production queue/concurrency governance.
+    request_queue_size = 128
 
 
 class GatewayHandler(BaseHTTPRequestHandler):
@@ -121,13 +127,13 @@ class GatewayHandler(BaseHTTPRequestHandler):
         peer_ok = self._peer_is_loopback()
         auth = self.headers.get("Authorization", "")
         supplied = auth[7:] if auth.startswith("Bearer ") else ""
-        accepted = bool(peer_ok and OWNER_TOKEN and hmac.compare_digest(digest(supplied), digest(OWNER_TOKEN)))
+        accepted = bool(peer_ok and ADMIN_DEV_BEARER and hmac.compare_digest(digest(supplied), digest(ADMIN_DEV_BEARER)))
         try:
             self.storage.audit("owner" if accepted else "unknown", "auth.admin", {"accepted": accepted, "loopback_peer": peer_ok, "request_id": request_id})
         except Exception:
             self._error(503, "Audit unavailable; action denied", "server_error", "audit_unavailable", request_id)
             return False
-        if not peer_ok or not OWNER_TOKEN:
+        if not peer_ok or not ADMIN_DEV_BEARER:
             self._error(403, "Owner admin unavailable", "authentication_error", "admin_denied", request_id)
             return False
         if not accepted:
@@ -221,10 +227,14 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
 
 def create_server(host: str | None = None, port: int | None = None, storage: Storage | None = None, provider=None):
+    if os.environ.get("GATEWAY_MODE", "development").strip().lower() in {"prod", "production"}:
+        raise RuntimeError("Production startup refused: owner WebAuthn + TOTP auth is not implemented")
+    if not ADMIN_DEV_BEARER:
+        raise RuntimeError("ADMIN_DEV_BEARER is required for the development-only admin API")
     host = host if host is not None else os.environ.get("GATEWAY_HOST", "127.0.0.1")
     if host not in {"127.0.0.1", "::1", "localhost"}:
         raise ValueError("M0 server must bind to loopback")
-    server = ThreadingHTTPServer((host, port if port is not None else int(os.environ.get("GATEWAY_PORT", "8080"))), GatewayHandler)
+    server = GatewayHTTPServer((host, port if port is not None else int(os.environ.get("GATEWAY_PORT", "8080"))), GatewayHandler)
     server.daemon_threads = True
     server.RequestHandlerClass.storage = storage or Storage(DB_PATH)
     server.RequestHandlerClass.provider = provider or OllamaProvider(
@@ -233,8 +243,10 @@ def create_server(host: str | None = None, port: int | None = None, storage: Sto
 
 
 def main():
-    if not OWNER_TOKEN:
-        raise SystemExit("Set GATEWAY_OWNER_TOKEN before starting the development admin API")
+    if os.environ.get("GATEWAY_MODE", "development").strip().lower() in {"prod", "production"}:
+        raise SystemExit("Production startup refused: owner WebAuthn + TOTP auth is not implemented")
+    if not os.environ.get("ADMIN_DEV_BEARER", ""):
+        raise SystemExit("Set ADMIN_DEV_BEARER to run the development-only admin API")
     server = create_server()
     print(f"GATEWAY listening on loopback port {server.server_port}; admin auth is bootstrap/dev-only")
     try:

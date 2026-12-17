@@ -1,30 +1,32 @@
 # GATEWAY build state
 
-**Current gate:** M0 — single-host vertical slice (implemented development slice; production auth blocker remains)
-**Branch:** `arena/9f209aff-ai`
+**Gate:** M0 — development slice only; gate remains OPEN.
+**Branch/PR:** `arena/9f209aff-ai`, PR #1 OPEN + DRAFT.
+**Freeze:** Do not start M1, enable paid providers, or mark M0 complete before real owner WebAuthn/passkey + TOTP + recovery + destructive-action step-up are implemented, tested, and merged.
 
-## Done
-- Repository reconciled (initially just README; no existing application work overwritten).
-- Python 3.11 standard-library modular monolith, SQLite WAL, forward migration for reservation expiry.
-- OpenAI-shaped local chat, models, health/readiness and own-usage API; replaceable Ollama adapter rejects non-loopback endpoints and redirects.
-- Hashed tenant keys; sole seeded owner and FREE demo tenant; owner-only loopback bootstrap admin; one-time API key return.
-- Daily quota reservations are transactional and concurrent-safe; conservative pre-call admission bound; failed provider calls release holds; actual usage exceeding reservation is rejected.
-- Append-only usage and audit tables with verified hash chains; chain damage blocks append and readiness.
-- Prompt bodies are not persisted; inference provenance, zero local cost and request ID are returned.
-- Runbook, API contract, threat model, ADRs, risks, backlog, eval plan and invariant matrix created.
+## Review findings
+- The code binds to `127.0.0.1` by default and refuses non-loopback binds.
+- The former ambiguous owner bearer is now named `ADMIN_DEV_BEARER`, is documented development-only, and both `main()` and `create_server()` refuse `GATEWAY_MODE=production`.
+- Added `tests/security/` startup guards, no-CORS assertion, HTTP-level parallel low-cap test, and prompt-log capture. A concurrent test exposed the default HTTP accept backlog; it is now enlarged to absorb the test burst. This is not production concurrency governance.
+- No CORS wildcard or default owner password. No actual secrets found in tracked files; secret-pattern scan matches documentation, names, and synthetic test fixture strings only.
+- API keys are SHA-256 hashed and tenant-scoped but currently are **not revocable**; no revoke route is exposed before step-up exists.
+- Hash-chained ledger/audit checks are exercised, but are not externally anchored/non-repudiating.
 
-## Next
-1. Implement owner WebAuthn/passkey enrollment/assertion, TOTP, recovery and step-up with tests; do not relax ADR-0002.
-2. Finish M0 owner-login/demo flow and test restart/crash/expiry and red-team controls.
-3. Only after M0 passes, proceed to M1 exact cache, canonical adapter registry and static router.
+## Verified
+- `make test`: 22 passed from the current PR checkout.
+- `python3 -m compileall -q apps tests`: passed.
+- `git diff --check`: passed.
+- Quota HTTP concurrency test: 24 simultaneous fake-provider requests; admitted ledger token sum remained <= tenant daily cap, excess returned 429.
+- Production startup refusal and loopback binding tests pass.
+- Clean live Ollama verification **not run**: `ollama` is not installed and port 11434 is not listening. The fake provider is not accepted as live inference proof.
+- Working checkout is the active PR branch; no branch switch was made. PR is still draft; no merge.
 
-## Blockers / owner-gated
-- Production owner identity and actual passkey + TOTP enrollment plus confirmation the recovery code is stored offline. Current environment bearer is development-only; M0 is not complete and remote admin/deployment is prohibited.
-- Target hardware/model presence unknown; default connector is Ollama loopback and fails closed when unavailable.
-- Production provider accounts, pricing, caps, billing, domain, legal facts and release signing are deliberately not requested before their gates.
+## M0 blockers / next work
+1. Implement true localhost WebAuthn/passkey registration and login, TOTP enrollment/confirmation with encryption at rest and replay prevention, single-use hashed recovery, action-bound short-lived passkey step-up, and audit coverage.
+2. Add browser virtual-authenticator/E2E tests plus RFC TOTP vectors, recovery/step-up replay/expiry tests, encrypted secret-at-rest and redaction tests.
+3. Add owner-controlled API-key revocation only when destructive-action step-up is available.
+4. Run live Ollama on a target host with a model actually available there; verify provenance, usage, audit, cap, ledger and prompt nonlogging.
+5. Keep PR #1 draft until all of the above, clean-checkout tests, CI, and docs pass. Merge as M0 development slice only if appropriate; never label current state M0 complete.
 
-## Evidence
-- `make test`: 16 tests pass (API/auth, owner boundary, race-safe quotas, provider outage, prompt/key redaction, audit/ledger tampering, SSRF endpoint/redirect checks).
-- `python3 -m compileall -q apps tests`: pass.
-- `git diff --check`: pass.
-- Tests use fake local provider; no live Ollama/model download validated.
+## Owner-only enrollment (later, never via chat secrets)
+The code/enrollment flow is not ready. Once it is, owner must use a real passkey, enroll TOTP, store recovery offline off-host, and locally test login/step-up/recovery. Do not send authentication secrets or codes in chat.

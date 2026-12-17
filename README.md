@@ -1,11 +1,11 @@
 # GATEWAY
 
-Local-first, single-host AI gateway foundation. M0 is development-only: it supports a local Ollama connector, tenant API keys, daily token reservations, hash-chained usage/audit records, and a loopback-only bootstrap admin API. It does **not** yet implement passkey + TOTP and is not production-ready.
+Local-first, single-host AI gateway foundation. PR #1 is an **M0 development slice**, not a completed gate. It supports local Ollama, tenant API keys, daily token reservations, hash-chained usage/audit records, and a loopback-only bootstrap admin API. It does **not** yet implement passkey + TOTP + recovery + destructive-action step-up. The `ADMIN_DEV_BEARER` is development-only; startup refuses `GATEWAY_MODE=production`. Never expose this slice or treat it as production-ready.
 
 ## Quickstart
 
 ```sh
-export GATEWAY_OWNER_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export ADMIN_DEV_BEARER="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python3 -m apps.api.gateway.cli init --db ./state/gateway.sqlite3
 python3 -m apps.api.gateway.server
 ```
