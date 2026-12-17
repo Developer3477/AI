@@ -66,6 +66,14 @@ class GatewayTests(unittest.TestCase):
         except HTTPError as exc:
             return exc.code, exc.headers, json.loads(exc.read())
 
+    def issue_stepup(self, action, session, token):
+        now = datetime.now(timezone.utc)
+        with self.store.connect() as db:
+            db.execute("INSERT INTO owner_sessions(session_hash,created_at,expires_at) VALUES(?,?,?)",
+                       (digest(session), now.isoformat(), (now + timedelta(minutes=10)).isoformat()))
+            db.execute("INSERT INTO step_up_tokens(token_hash,session_hash,action,created_at,expires_at) VALUES(?,?,?,?,?)",
+                       (digest(token), digest(session), action, now.isoformat(), (now + timedelta(seconds=60)).isoformat()))
+
     def test_no_wildcard_cors_headers(self):
         status, headers, _ = self.request("/healthz")
         self.assertEqual(status, 200)
@@ -98,6 +106,90 @@ class GatewayTests(unittest.TestCase):
         status, _, result = self.request("/admin/api/tenants", key=self.owner_token)
         self.assertEqual(status, 200)
         self.assertEqual(len(result["data"]), 2)
+
+    def test_tenant_delete_requires_action_stepup_and_preserves_history(self):
+        tenant_id = self.free["tenant_id"]
+        settled = self.store.reserve(tenant_id, "delete-history", 1)
+        self.store.settle(settled, tenant_id=tenant_id, request_id="delete-history", provider="ollama",
+                          model="test-model", input_tokens=0, output_tokens=1)
+        pending = self.store.reserve(tenant_id, "delete-pending", 1)
+        path = f"/admin/api/tenants/{tenant_id}/delete"
+        status, _, _ = self.request(path, key=self.owner_token, body={}, method="POST")
+        self.assertEqual(status, 403)
+        session, token = "tenant-delete-session", "tenant-delete-stepup"
+        self.issue_stepup("tenant.delete", session, token)
+        status, _, result = self.request(path, key=session, body={}, method="POST",
+                                         extra_headers={"X-Owner-Step-Up": token})
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["deleted"])
+        self.assertIsNone(self.store.authenticate(self.free["api_key"]))
+        with self.store.connect() as db:
+            tenant = db.execute("SELECT active FROM tenants WHERE id=?", (tenant_id,)).fetchone()
+            key = db.execute("SELECT revoked FROM api_keys WHERE tenant_id=?", (tenant_id,)).fetchone()
+            reservation = db.execute("SELECT state FROM reservations WHERE id=?", (pending,)).fetchone()
+            retained_ledger = db.execute("SELECT COUNT(*) FROM ledger WHERE tenant_id=? AND request_id='delete-history'", (tenant_id,)).fetchone()[0]
+            self.assertEqual((tenant[0], key[0], reservation[0], retained_ledger), (0, 1, "released", 1))
+        owner_path = f"/admin/api/tenants/{self.keys[0]['tenant_id']}/delete"
+        session2, token2 = "protected-delete-session", "protected-delete-stepup"
+        self.issue_stepup("tenant.delete", session2, token2)
+        status, _, _ = self.request(owner_path, key=session2, body={}, method="POST",
+                                    extra_headers={"X-Owner-Step-Up": token2})
+        self.assertEqual(status, 404)
+        self.assertIsNotNone(self.store.authenticate(self.owner_key))
+        self.assertTrue(self.store.verify_chain("audit"))
+
+    def test_spend_cap_change_requires_action_stepup_and_audits(self):
+        tenant_id = self.free["tenant_id"]
+        path = f"/admin/api/tenants/{tenant_id}/spend-cap"
+        status, _, _ = self.request(path, key=self.owner_token, body={"daily_token_limit": 20}, method="POST")
+        self.assertEqual(status, 403)
+        session, token = "cap-change-session", "cap-change-stepup"
+        self.issue_stepup("spend_cap.change", session, token)
+        status, _, result = self.request(path, key=session, body={"daily_token_limit": 20}, method="POST",
+                                         extra_headers={"X-Owner-Step-Up": token})
+        self.assertEqual(status, 200, result)
+        tenant = next(row for row in self.store.tenants() if row["id"] == tenant_id)
+        self.assertEqual(tenant["daily_token_limit"], 20)
+        quota_status, _, _ = self.request("/v1/chat/completions", key=self.free["api_key"], body={
+            "messages": [{"role": "user", "content": "small"}], "max_tokens": 50
+        })
+        self.assertEqual(quota_status, 429, "updated cap must take effect before provider inference")
+        with self.store.connect() as db:
+            self.assertIn("spend_cap.change", [r[0] for r in db.execute("SELECT action FROM audit")])
+        invalid_session, invalid_token = "invalid-cap-session", "invalid-cap-stepup"
+        self.issue_stepup("spend_cap.change", invalid_session, invalid_token)
+        status, _, _ = self.request(path, key=invalid_session, body={"daily_token_limit": True}, method="POST",
+                                    extra_headers={"X-Owner-Step-Up": invalid_token})
+        self.assertEqual(status, 400)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT consumed FROM step_up_tokens WHERE token_hash=?", (digest(invalid_token),)).fetchone()[0], 0)
+
+    def test_audit_disable_is_forbidden_even_with_matching_stepup(self):
+        session, token = "audit-disable-session", "audit-disable-stepup"
+        status, _, _ = self.request("/admin/api/security/audit/disable", key=self.owner_token, body={}, method="POST")
+        self.assertEqual(status, 403)
+        self.issue_stepup("audit.disable", session, token)
+        status, _, result = self.request("/admin/api/security/audit/disable", key=session, body={}, method="POST",
+                                         extra_headers={"X-Owner-Step-Up": token})
+        self.assertEqual(status, 403)
+        self.assertEqual(result["error"]["code"], "audit_disable_prohibited")
+        self.assertTrue(self.store.verify_chain("audit"))
+        with self.store.connect() as db:
+            self.assertIn("owner.audit_disable.prohibited", [r[0] for r in db.execute("SELECT action FROM audit")])
+
+    def test_master_rotation_route_requires_matching_stepup(self):
+        path = "/admin/api/security/master-secret/rotate"
+        session, token = "master-rotation-session", "master-rotation-stepup"
+        new_key = __import__("base64").urlsafe_b64encode(b"N" * 32).decode().rstrip("=")
+        status, _, _ = self.request(path, key=self.owner_token, body={"new_master_key": new_key}, method="POST")
+        self.assertEqual(status, 403)
+        self.issue_stepup("master_secret.rotate", session, token)
+        status, _, result = self.request(path, key=session, body={"new_master_key": new_key}, method="POST",
+                                         extra_headers={"X-Owner-Step-Up": token})
+        # This fixture has no enrolled TOTP seed, so the protected operation must fail closed.
+        self.assertEqual(status, 409, result)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT consumed FROM step_up_tokens WHERE token_hash=?", (digest(token),)).fetchone()[0], 1)
 
     def test_admin_create_audited(self):
         status, _, result = self.request("/admin/api/tenants", key=self.owner_token,

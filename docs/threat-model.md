@@ -1,7 +1,7 @@
 # Threat model (M0, gate still open)
 
 ## Assets and actors
-Owner passkeys/public credentials, TOTP seed, master encryption key, one-time bootstrap/recovery codes, short-lived sessions/step-up tokens, tenant API keys, quotas, ledger/audit chain, and local inference. Owner controls the host and secret store; tenants and model output are untrusted. No model tools or admin capabilities exist.
+Owner passkeys/public credentials, TOTP seed, master encryption key, one-time bootstrap/recovery codes, short-lived sessions/step-up tokens, tenant API keys, quotas, ledger/audit chain, and local inference. Owner controls the host and external secret store; tenants and model output are untrusted. No model tools or admin capabilities exist.
 
 ## Boundaries
 - HTTP server binds only loopback; WebAuthn/recovery enrollment additionally requires loopback peer, exact localhost `Origin`, and matching `Host`.
@@ -12,24 +12,30 @@ Owner passkeys/public credentials, TOTP seed, master encryption key, one-time bo
 ## Controls and evidence
 | Abuse | Control | Evidence |
 |---|---|---|
-| Forged or wrong-origin WebAuthn | py_webauthn verifies one-use challenge, localhost RP/origin, UV, public key and signature | `test_webauthn_wrong_origin_fails`; virtual authenticator registration/login tests |
-| TOTP guessing/replay | HMAC RFC 6238; bounded attempts during login; monotonic last accepted counter | RFC vector, `test_totp_replay_guards`, flow tests |
-| Reused recovery code | 256-bit random code; only SHA-256 stored; atomic consume and forced re-enrollment | `test_recovery_code_is_single_use_and_forces_reenrollment` |
-| TOTP seed disclosure | AES-GCM with operator-held 32-byte master key and fixed AAD | encrypted-at-rest test |
-| Stale/replayed/wrong-action/session step-up | 90-second token bound to session and action, conditional one-time consume, audit denial | `test_passkey_totp_stepup_and_replay_guards` |
-| Dev bearer in production | Production refuses configured `ADMIN_DEV_BEARER`; production requires enrolled owner + decryptable TOTP seed | `test_production_mode_refuses_dev_bearer_server` |
-| Key theft/reuse after revoke | Public key ID, high-entropy secret digest at rest, immediate revoked flag; destructive operations require step-up | `test_key_revoke_requires_stepup_and_blocks_key_immediately` |
-| Quota race | SQLite immediate transaction reservations before provider | `test_parallel_http_requests_cannot_exceed_daily_cap` |
-| Request prompt leakage | No body logging/persistence | `test_prompt_not_persisted` |
-| Audit/ledger tampering | Hash-chain verification; invalid chain blocks append/readiness | audit/ledger tamper tests |
+| Forged or wrong-origin WebAuthn | py_webauthn verifies one-use challenge, localhost RP/origin, UV, public key and signature | protocol virtual authenticator and browser E2E (CI run 50086810227 on prior head) |
+| TOTP guessing/replay | HMAC RFC 6238; bounded attempts during login; monotonic last accepted counter | RFC vector and replay tests |
+| Reused recovery code | 256-bit random code; only SHA-256 stored; atomic consume and forced re-enrollment | recovery flow test |
+| TOTP seed disclosure | AES-GCM with operator-held 32-byte master key and fixed AAD | encrypted-at-rest and rewrap tests |
+| Stale/replayed/wrong-action/session step-up | 90-second token bound to session and exact action, conditional one-time consume, audit denial | step-up flow tests and HTTP destructive-action tests |
+| Tenant deletion | Soft-deactivate tenant, revoke keys, release reservations, preserve ledger/audit; owner-tier deletion forbidden | tenant-delete action-step-up test |
+| Spend-cap tampering | Strict integer bounds, transaction update and audit; exact step-up action required | spend-cap change test |
+| Master-key rotation | Decrypt/re-encrypt TOTP seed atomically under distinct 32-byte key; switch process key only after commit; never log or persist supplied key | rewrap/old-key-rejection test and protected route test |
+| Master-key configuration drift | Rotation endpoint cannot mutate external service-manager secret store; owner must persist same new key before restart | documented operational step; deployment restart check still pending |
+| Audit disable/pause | No successful operation exists; exact-action step-up still required to reach refusal; refusal is recorded, integrity failure fails closed | audit disable prohibition test |
+| Dev bearer in production | Production refuses configured `ADMIN_DEV_BEARER`; production requires enrolled owner + decryptable TOTP seed | startup and production-ready tests |
+| Key theft/reuse after revoke | Public key ID, high-entropy secret digest at rest, immediate revoked flag; all destructive revokes require matching step-up | individual/all-key revoke tests |
+| Quota race | SQLite immediate transaction reservations before provider | parallel quota test (fake provider only) |
+| Request prompt leakage | No body logging/persistence | prompt redaction test |
+| Audit/ledger tampering | Hash-chain verification; invalid chain blocks append/readiness; chain cannot be disabled | chain tamper tests and audit-disable policy test |
 | Provider URL SSRF/redirect | Only exact loopback root endpoint accepted; all redirects refused | provider endpoint and redirect tests |
 
 ## Known limitations
-- WebAuthn tests use a cryptographic protocol-level virtual authenticator (COSE/CBOR registration and actual ECDSA assertions), not Playwright/browser E2E. Add a real browser virtual-authenticator job before M0 passes.
-- Tenant delete, master-secret rotation, audit disable, and spend-cap change routes are not implemented. If added, each must require fresh action-bound passkey step-up.
-- API keys are hashed and now revocable, but not peppered. Master-key rotation is not available. The ledger/audit chains are not externally anchored: an attacker with DB write access can rewrite history and recompute hashes.
+- GitHub Actions installed Chromium and completed the Playwright E2E plus test, compile, secret, dependency checks successfully on commit `b9ecfea5df45eaa2181b1289562dd89c2f0c0754` (run 50086810227). Current action-route changes need a new green check on the pushed head.
+- Live Ollama on target hardware and real owner passkey/TOTP/recovery verification remain pending. Fake-provider tests are not accepted as live inference evidence.
+- Master-secret rewrap updates this process only. Operator must update the external `GATEWAY_MASTER_KEY` store before restart and verify production readiness after restart. There is no automated service-manager secret rotation.
+- Tenant deletion is soft deactivation, not erasure of historical ledger/audit records. Owner tier cannot be deactivated.
+- API keys are hashed but not peppered. The ledger/audit chains are not externally anchored: an attacker with DB write access can rewrite history and recompute hashes.
 - Threading server has a larger accept backlog but no measured per-tenant concurrency/queue governance. Rate limiting, backup/restore, audit export/signing, and denial-of-service testing remain open.
-- Target-host live Ollama inference has not been verified in this environment. Fake-provider tests are not accepted as local model evidence.
 
 ## Gate posture
-M0 remains development-only until browser-level passkey/TOTP/recovery/step-up tests, live Ollama on target hardware, clean-checkout CI and owner offline recovery enrollment are verified. Never run production with the dev bearer; no paid providers or M1 features are enabled.
+M0 remains development-only until current-head CI passes, live Ollama is verified on target hardware, owner completes offline recovery/passkey checks, and master-key operational rotation is confirmed. Never run production with the dev bearer; no paid providers or M1 features are enabled.

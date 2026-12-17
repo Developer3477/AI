@@ -246,29 +246,95 @@ class GatewayHandler(BaseHTTPRequestHandler):
         if not session_token:
             self._error(403, "Development bearer cannot authorize destructive actions", "authentication_error", "step_up_required", request_id)
             return True
+        operation = None
+        target_id = None
+        body = None
         if path == "/admin/api/keys/revoke-all":
-            action = "key.revoke_all"
-            key_id = None
+            operation = "key.revoke_all"
         elif path.startswith("/admin/api/keys/") and path.endswith("/revoke"):
-            action = "key.revoke"
-            key_id = path.removeprefix("/admin/api/keys/").removesuffix("/revoke").strip("/")
-            if not key_id.startswith("key_") or "/" in key_id:
+            operation = "key.revoke"
+            target_id = path.removeprefix("/admin/api/keys/").removesuffix("/revoke").strip("/")
+            if not target_id.startswith("key_") or "/" in target_id:
                 self._error(404, "Key not found", "invalid_request_error", "key_not_found", request_id)
                 return True
+        elif path.startswith("/admin/api/tenants/") and path.endswith("/delete"):
+            operation = "tenant.delete"
+            target_id = path.removeprefix("/admin/api/tenants/").removesuffix("/delete").strip("/")
+        elif path.startswith("/admin/api/tenants/") and path.endswith("/spend-cap"):
+            operation = "spend_cap.change"
+            target_id = path.removeprefix("/admin/api/tenants/").removesuffix("/spend-cap").strip("/")
+            body = self._json_body(request_id)
+            if body is None:
+                return True
+        elif path == "/admin/api/security/master-secret/rotate":
+            operation = "master_secret.rotate"
+            body = self._json_body(request_id)
+            if body is None:
+                return True
+            from .owner_auth import OwnerAuthError, _master_key
+            try:
+                _master_key(body.get("new_master_key", ""))
+            except OwnerAuthError:
+                self._error(400, "A valid new 32-byte master key is required", "invalid_request_error", "invalid_master_key", request_id)
+                return True
+        elif path == "/admin/api/security/audit/disable":
+            operation = "audit.disable"
         else:
             return False
+        if target_id is not None:
+            is_tenant_action = operation in {"tenant.delete", "spend_cap.change"}
+            expected_prefix = "ten_" if is_tenant_action else "key_"
+            if not target_id.startswith(expected_prefix) or "/" in target_id:
+                self._error(404, "Target not found", "invalid_request_error", "not_found", request_id)
+                return True
+        if operation == "spend_cap.change":
+            limit = body.get("daily_token_limit")
+            if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 10_000_000:
+                self._error(400, "daily_token_limit must be an integer between 1 and 10000000", "invalid_request_error", "invalid_spend_cap", request_id)
+                return True
         stepup = self.headers.get("X-Owner-Step-Up", "")
-        if not self.owner_auth.consume_stepup(stepup, session_token, action):
+        if not self.owner_auth.consume_stepup(stepup, session_token, operation):
             self._error(403, "Fresh action-bound passkey step-up required", "authentication_error", "step_up_denied", request_id)
             return True
-        if key_id is None:
+        if operation == "key.revoke_all":
             count = self.storage.revoke_all_keys()
             self._send(200, {"revoked": count}, request_id)
             return True
-        if not self.storage.revoke_key(key_id):
-            self._error(404, "Key not found or already revoked", "invalid_request_error", "key_not_found", request_id)
+        if operation == "key.revoke":
+            if not self.storage.revoke_key(target_id):
+                self._error(404, "Key not found or already revoked", "invalid_request_error", "key_not_found", request_id)
+                return True
+            self._send(200, {"key_id": target_id, "revoked": True}, request_id)
             return True
-        self._send(200, {"key_id": key_id, "revoked": True}, request_id)
+        if operation == "tenant.delete":
+            result = self.storage.delete_tenant(target_id)
+            if result is None:
+                self._error(404, "Tenant not found, inactive, or protected", "invalid_request_error", "tenant_not_found", request_id)
+                return True
+            self._send(200, result, request_id)
+            return True
+        if operation == "spend_cap.change":
+            if not self.storage.set_spend_cap(target_id, limit):
+                self._error(404, "Tenant not found, inactive, or protected", "invalid_request_error", "tenant_not_found", request_id)
+                return True
+            self._send(200, {"tenant_id": target_id, "daily_token_limit": limit}, request_id)
+            return True
+        if operation == "master_secret.rotate":
+            try:
+                self.owner_auth.rotate_master_key(body["new_master_key"])
+            except Exception:
+                self._error(409, "Master-secret rotation failed; verify owner state and current configured key", "server_error", "master_secret_rotation_failed", request_id)
+                return True
+            self._send(200, {"rotated": True, "restart_requires_secret_store_update": True}, request_id)
+            return True
+        if operation == "audit.disable":
+            try:
+                self.storage.audit("owner", "owner.audit_disable.prohibited", {"request_id": request_id})
+            except Exception:
+                self._error(503, "Audit unavailable; security operation denied", "server_error", "audit_unavailable", request_id)
+                return True
+            self._error(403, "Audit disable/pause is prohibited", "invalid_request_error", "audit_disable_prohibited", request_id)
+            return True
         return True
 
     def do_POST(self):
@@ -276,7 +342,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith("/admin/api/auth/"):
             return self._owner_auth_post(path, request_id)
-        if path.startswith("/admin/api/keys/"):
+        if (path.startswith("/admin/api/keys/") or path.startswith("/admin/api/tenants/")
+                or path.startswith("/admin/api/security/")):
             handled = self._owner_destructive_post(path, request_id)
             if handled:
                 return

@@ -10,7 +10,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import hashes
 
-from apps.api.gateway.owner_auth import OwnerAuthenticator, OwnerAuthError, hotp, recovery_digest, totp
+from apps.api.gateway.owner_auth import OwnerAuthenticator, OwnerAuthError, decrypt_owner_secret, hotp, recovery_digest, totp
 from apps.api.gateway.storage import Storage
 from apps.api.gateway import server as gateway
 
@@ -143,6 +143,23 @@ class WebAuthnFlowTests(unittest.TestCase):
                 self.assertEqual(instance.server_address[0], "127.0.0.1")
             finally:
                 instance.server_close()
+
+    def test_master_secret_rotation_rewraps_totp_and_rejects_old_key(self):
+        self.enroll()
+        with self.store.connect() as db:
+            encrypted_before = db.execute("SELECT totp_secret_enc FROM owner_auth_state WHERE id='root'").fetchone()[0]
+        new_master = b64(b"R" * 32)
+        self.auth.rotate_master_key(new_master)
+        with self.store.connect() as db:
+            encrypted_after = db.execute("SELECT totp_secret_enc FROM owner_auth_state WHERE id='root'").fetchone()[0]
+        self.assertNotEqual(encrypted_before, encrypted_after)
+        seed = decrypt_owner_secret(encrypted_after, aad=b"gateway-owner-root-totp", master_key=new_master)
+        self.assertTrue(seed)
+        with self.assertRaises(OwnerAuthError):
+            decrypt_owner_secret(encrypted_after, aad=b"gateway-owner-root-totp", master_key=self.master)
+        self.assertTrue(self.auth.production_ready())
+        with self.store.connect() as db:
+            self.assertIn("owner.master_secret.rotate", [r[0] for r in db.execute("SELECT action FROM audit")])
 
     def test_totp_confirmation_requires_single_pending_enrollment_token(self):
         options = self.auth.registration_options(self.bootstrap, "Owner")

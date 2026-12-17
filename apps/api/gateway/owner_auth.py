@@ -122,6 +122,28 @@ class OwnerAuthenticator:
     def _audit(self, db, action: str, detail: dict):
         self.storage._audit(db, "owner", action, detail)
 
+    def rotate_master_key(self, new_master_key: str) -> None:
+        """Re-wrap the stored TOTP secret; caller must persist the new key in its secret manager."""
+        _master_key(new_master_key)
+        if hmac.compare_digest(_master_key(self.master_key), _master_key(new_master_key)):
+            raise OwnerAuthError("new master key must differ from current key")
+        with self.storage.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            state = db.execute("SELECT totp_secret_enc,setup_state FROM owner_auth_state WHERE id='root'").fetchone()
+            if not state or state["setup_state"] != "active" or not state["totp_secret_enc"]:
+                db.rollback()
+                raise OwnerAuthError("active owner TOTP secret is required for key rotation")
+            plaintext = decrypt_owner_secret(state["totp_secret_enc"], aad=b"gateway-owner-root-totp",
+                                             master_key=self.master_key)
+            ciphertext = encrypt_owner_secret(plaintext, aad=b"gateway-owner-root-totp",
+                                              master_key=new_master_key)
+            db.execute("UPDATE owner_auth_state SET totp_secret_enc=? WHERE id='root'", (ciphertext,))
+            self.storage._audit(db, "owner", "owner.master_secret.rotate", {})
+            db.commit()
+        # Keep this process live with the new wrapping key. The operator must update the
+        # configured secret store before restarting, as application code cannot do that safely.
+        self.master_key = new_master_key
+
     def production_ready(self) -> bool:
         with self.storage.connect() as db:
             state = db.execute("SELECT * FROM owner_auth_state WHERE id='root' AND setup_state='active'").fetchone()

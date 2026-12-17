@@ -1,34 +1,35 @@
 # GATEWAY build state
 
-**Gate:** M0 — implementation in progress; gate remains OPEN.
+**Gate:** M0 — remains OPEN; implementation and required evidence are in progress.
 **Branch/PR:** `arena/9f209aff-ai`, PR #1 OPEN + DRAFT.
-**Freeze:** Do not start M1, enable paid providers, merge, or mark M0 complete until all M0 controls, live Ollama, and CI evidence pass.
+**Freeze:** Continue M0 only. Do not start M1, enable paid providers, merge, or mark M0 complete before live Ollama and owner verification pass.
 
-## Implemented in this M0 continuation
-- Localhost-only WebAuthn/passkey registration and passkey → TOTP login using py_webauthn. Registration challenge, expected RP/origin, UV, session expiry, pending-login lifetime and bounded TOTP attempts are enforced.
-- Server-generated TOTP secret encrypted with AES-GCM under operator-held `GATEWAY_MASTER_KEY`; one-time reveal plus enrollment token and valid-code confirmation; RFC 6238 TOTP with replay counter rejection.
-- High-entropy recovery code returned once, stored only as SHA-256; consume is one-time, revokes sessions/passkeys/challenges, and requires passkey/TOTP re-enrollment.
-- Fifteen-minute owner session; 90-second action-bound, session-bound, one-time WebAuthn step-up; action implemented for revoke-one and revoke-all tenant API keys.
-- Tenant keys now contain public key IDs, are SHA-256 hashed, revocable immediately, and audited. Dev bearer alone cannot invoke destructive routes.
-- Local-only CLI bootstrap for fresh databases and one-time upgrade bootstrap for eligible old dev DBs. Local owner UI is same-origin/no third-party scripts.
-- Production startup refuses `ADMIN_DEV_BEARER`; only an enrolled owner with a decryptable TOTP seed and master key may start in production mode. Server binds loopback only.
-- CI workflow added: pinned GitHub actions, `make install-test`, tests, Chromium install, compile, diff check, secret scan, and pip-audit.
+## Implemented and verified in this continuation
+- All owner destructive routes consume a fresh, one-use 90-second step-up bound to the active owner session and exact action.
+- Tenant deletion is a soft delete: sets inactive, revokes all tenant keys, releases open reservations, and preserves ledger/audit history. OWNER-tier tenant deletion is prohibited.
+- Spend-cap change is action-bound (`spend_cap.change`), validated, and audited. Values must be integer token caps from 1 to 10,000,000; OWNER tenant is protected.
+- Master-secret rotation is action-bound (`master_secret.rotate`), re-encrypts the owner TOTP seed under a distinct 32-byte key, updates this process's in-memory key only after transaction commit, and audits without storing/logging keys. Operator must update the external secret store before restart.
+- Audit disable/pause is deliberately prohibited even with a matching step-up. Attempt is audited; integrity failures fail closed.
+- Individual and all-key revocation remain step-up protected and immediately enforced.
+- TOTP enrollment confirmation requires short-lived, single-use token; schema migration supports pending token hash/expiry.
 
-## Exact evidence from this checkout
-- `make test`: **36 pass, 1 browser E2E skipped locally** (Playwright installed; Chromium browser unavailable in this sandbox).
-- Protocol-level virtual authenticator test creates WebAuthn COSE/CBOR registration data and ECDSA-signed assertions; includes wrong-origin, passkey+TOTP login, recovery re-enrollment, step-up action/session/expiry/replay, and production-ready startup checks.
-- `python3 -m compileall -q apps tests scripts`: pass.
-- `git diff --check`: pass.
-- `python scripts/secret_scan.py`: pass (high-confidence patterns; synthetic tests only).
-- `.venv/bin/pip-audit -r apps/api/gateway/requirements.txt -r apps/api/gateway/requirements-test.txt`: no known vulnerabilities.
-- Parallel HTTP quota test: 24 fake-provider calls; usage ledger stayed within tenant cap; over-cap calls were denied. This is not Ollama evidence.
-- Production mode refuses dev bearer and refuses un-enrolled auth; it starts with test-enrolled auth and no dev bearer.
-- Live Ollama remains unverified: binary absent and port 11434 is unavailable. Fake provider tests are not accepted as proof.
-- GitHub CI has not yet reported a check for the new workflow. Branch protection is an owner action.
+## Verification evidence
+- Local `make test`: **42 passed, 1 Playwright E2E skipped locally** (no local Chromium).
+- `python3 -m compileall -q apps tests scripts`, `git diff --check`, secret scan, and pinned dependency audit: pass on current edits.
+- GitHub Actions CI run: **success**, `test` check, commit `b9ecfea5df45eaa2181b1289562dd89c2f0c0754`; workflow installed Chromium and ran tests with `GATEWAY_E2E=1`: https://github.com/Developer3477/AI/actions/runs/50086810227
+- CI steps passed: dependency install, Chromium install, tests, compile, whitespace check, secret scan, pip-audit. Current changes still require another green run.
+- New security tests cover soft tenant deletion, owner tenant protection, cap update validation/audit, audit-disable prohibition, secret rotation rewrap/old-key rejection, and route action-bound step-up. Existing key revoke/revoke-all immediate enforcement tests pass.
+- Owner reports branch protection enabled on `main` requiring the CI check; direct API read is not available to this integration.
+- Live Ollama remains unverified in this sandbox; no target-hardware provenance/usage/ledger/audit/cap/prompt-redaction smoke evidence. Fake-provider tests are not accepted.
+- Owner real passkey + TOTP enrollment, offline recovery storage, and recovery/login/step-up check remain pending.
 
 ## Remaining M0 blockers
-1. Run the Playwright Chromium virtual-authenticator E2E (CI workflow now does this); fix any failure and require a green GitHub check.
-2. Run Ollama against a real model on target hardware; verify returned model/provider, ledger, audit, usage, cap denial and prompt redaction.
-3. Owner performs actual local passkey/TOTP enrollment, stores recovery code offline/off-host, and tests recovery and step-up. Never send codes/secrets in chat.
-4. Tenant delete, master-secret rotation, audit disable, and spend-cap-change operations are not implemented. If added, each must consume a fresh action-bound passkey step-up. Audit export/anchoring and measured resource governance remain later security work.
-5. Keep PR #1 draft; no merge and no M1 until these checks and docs pass.
+1. Run live Ollama inference against an actually installed model on target hardware; verify provider/model provenance, usage, audit/ledger integrity, cap denial, and prompt nonlogging.
+2. Owner locally enrolls a real passkey and TOTP, stores recovery code offline/off-host, and tests passkey+TOTP login, action step-up, and recovery. Never share secrets/codes in chat.
+3. After a master-key rotation, ensure the new key is persisted in the operator's external secret store before service restart; rotation cannot safely mutate service-manager configuration from the app.
+4. Run local verification after current edits and push the M0 action-control changes to this branch; require green CI for the new head.
+5. Keep PR #1 draft. No merge, M1, or paid providers until all blockers are resolved.
+
+## Control decisions
+- Audit pause/disable has no successful operation by design; chain integrity is a required safety control. Explicit attempts are refused and recorded.
+- Tenant deletion means irreversible deactivation for API access, not erasure of ledger/audit history.

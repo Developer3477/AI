@@ -265,6 +265,37 @@ class Storage:
             rows = db.execute("SELECT id,name,tier,daily_token_limit,created_at,active FROM tenants ORDER BY created_at").fetchall()
             return [dict(row) for row in rows]
 
+    def delete_tenant(self, tenant_id: str, actor: str = "owner") -> dict[str, Any] | None:
+        """Soft-delete a tenant, preserving ledger/audit history and disabling all credentials."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT id,tier,active FROM tenants WHERE id=?", (tenant_id,)).fetchone()
+            if not row or row["tier"] == "OWNER" or not row["active"]:
+                db.rollback()
+                return None
+            keys = db.execute("SELECT COUNT(*) FROM api_keys WHERE tenant_id=? AND revoked=0", (tenant_id,)).fetchone()[0]
+            db.execute("UPDATE tenants SET active=0 WHERE id=?", (tenant_id,))
+            db.execute("UPDATE api_keys SET revoked=1 WHERE tenant_id=?", (tenant_id,))
+            db.execute("UPDATE reservations SET state='released' WHERE tenant_id=? AND state='reserved'", (tenant_id,))
+            self._audit(db, actor, "tenant.delete", {"tenant_id": tenant_id, "revoked_keys": keys})
+            db.commit()
+            return {"tenant_id": tenant_id, "deleted": True, "revoked_keys": keys}
+
+    def set_spend_cap(self, tenant_id: str, daily_limit: int, actor: str = "owner") -> bool:
+        if isinstance(daily_limit, bool) or not isinstance(daily_limit, int) or not 1 <= daily_limit <= 10_000_000:
+            raise ValueError("daily spend cap must be between 1 and 10000000 tokens")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            tenant = db.execute("SELECT tier,active,daily_token_limit FROM tenants WHERE id=?", (tenant_id,)).fetchone()
+            if not tenant or not tenant["active"] or tenant["tier"] == "OWNER":
+                db.rollback()
+                return False
+            previous = tenant["daily_token_limit"]
+            db.execute("UPDATE tenants SET daily_token_limit=? WHERE id=?", (daily_limit, tenant_id))
+            self._audit(db, actor, "spend_cap.change", {"tenant_id": tenant_id, "previous": previous, "daily_token_limit": daily_limit})
+            db.commit()
+            return True
+
     def reserve(self, tenant_id: str, request_id: str, amount: int) -> str:
         db = self.connect()
         rid = "res_" + uuid.uuid4().hex

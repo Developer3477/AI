@@ -27,7 +27,14 @@ TOTP secrets are AES-GCM encrypted at rest using the owner-held `GATEWAY_MASTER_
 - `POST /admin/api/keys/{key_id}/revoke` requires an owner session plus `X-Owner-Step-Up` token bound to `key.revoke`.
 - `POST /admin/api/keys/revoke-all` requires step-up bound to `key.revoke_all`.
 
-Both actions audit and take effect immediately. The development-only `ADMIN_DEV_BEARER` cannot call either destructive endpoint. Other destructive routes (tenant deletion, master-key rotation, audit disable, spend-cap change) do not exist in this M0 slice.
+Both actions audit and take effect immediately. The development-only `ADMIN_DEV_BEARER` cannot call destructive endpoints.
+
+- `POST /admin/api/tenants/{tenant_id}/delete` requires `tenant.delete` step-up. This deactivates the tenant, revokes its keys, releases outstanding reservations, and preserves ledger/audit history. The OWNER tenant cannot be deleted.
+- `POST /admin/api/tenants/{tenant_id}/spend-cap` with `{daily_token_limit}` requires `spend_cap.change` step-up. Limits are integer token counts from 1 to 10,000,000; OWNER is protected.
+- `POST /admin/api/security/master-secret/rotate` with `{new_master_key}` requires `master_secret.rotate` step-up. Generate and store a distinct 32-byte base64url key in the operator's external secret manager *before* submitting it. The endpoint transactionally rewraps TOTP ciphertext and updates only the running process; update the service manager's secret before restart and verify readiness afterward. The submitted key is never returned or logged.
+- `POST /admin/api/security/audit/disable` requires `audit.disable` step-up but is always prohibited. It records a denial and returns 403; audit pause/disable is intentionally unsupported.
+
+Each successful tenant mutation is audited. A matching step-up token is single-use and bound to that exact route action; invalid parameters are rejected before the token is consumed.
 
 ## Development bootstrap and production
 `python -m apps.api.gateway.cli init` is local CLI-only, creates exactly one OWNER and one FREE tenant, prints their keys and one owner-enrollment code once. Older dev databases can use local CLI `owner-bootstrap` once. `ADMIN_DEV_BEARER` is accepted only in development. `GATEWAY_MODE=production` refuses the dev bearer and requires active passkey/TOTP state plus working master-key decryption.
