@@ -25,7 +25,9 @@ def main() -> int:
         print("FAIL: GATEWAY_E2E=1 is required for the browser E2E", file=sys.stderr)
         return 2
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests" / "security"))
+    repo_root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(repo_root))
+    sys.path.insert(1, str(repo_root / "tests" / "security"))
     print(f"Running required browser E2E: {EXPECTED}", flush=True)
     try:
         module = importlib.import_module(MODULE)
