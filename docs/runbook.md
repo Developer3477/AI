@@ -96,7 +96,7 @@ Run the focused protocol test suite on a disposable temporary SQLite database:
 .venv/bin/python -m unittest discover -s tests/security -p test_webauthn_virtual_authenticator.py -v
 ```
 
-`test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart` enrolls a virtual passkey/TOTP in a temporary DB, rotates from a disposable old key to a distinct new key, asserts old-key decryption/readiness fails, creates a fresh authenticator over the same DB with the new key (restart simulation), then completes WebAuthn + TOTP login. It does not touch production state. Keep the test result with the change evidence.
+`test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart` enrolls a virtual passkey/TOTP in a temporary DB, rotates from a disposable old key to a distinct new key, opens the DB in a separate Python process to prove new-key readiness succeeds and old-key readiness fails, then creates a fresh authenticator with the new key and completes WebAuthn + TOTP login. This exercises the persisted key/DB boundary without touching production state. Keep the test result with the change evidence.
 
 ## Credential revocation and recovery
 Individual and all tenant API keys can be revoked from the owner UI/API only with fresh action-bound passkey step-up. Revocation is audited and takes effect immediately for new inference requests. Tenant deletion soft-deactivates and preserves historical ledger/audit. Audit disable/pause is prohibited. Recovery codes are single-use hashes at rest; recovery clears old passkeys/sessions and requires full re-enrollment.

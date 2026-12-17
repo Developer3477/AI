@@ -14,7 +14,7 @@
 - TOTP enrollment confirmation requires short-lived, single-use token; schema migration supports pending token hash/expiry.
 
 ## Verification evidence
-- Local `make test`: **42 passed, 1 Playwright E2E skipped locally** (no local Chromium); disposable DB rotation suite: 6 passed including `test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart`.
+- Local `make test`: **42 passed, 1 Playwright E2E skipped locally** (no local Chromium); focused disposable DB rotation suite: 6 passed. `test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart` opens the same DB in a subprocess: old key fails readiness, new key passes, and a fresh authenticator completes passkey + TOTP login.
 - `python3 -m compileall -q apps tests scripts`, `git diff --check`, secret scan, and pinned dependency audit: pass.
 - The no-skip E2E runner, test changes, rotation runbook, and evidence docs are pushed in `b47e49b`. Workflow-step patch remains local only because GitHub rejected workflow-file push for missing `workflows` permission; do not count existing CI runs as E2E evidence.
 - Previous GitHub CI runs passed the generic `test` job but only exercised the browser case via unittest discovery; that is not accepted as explicit browser-E2E evidence.

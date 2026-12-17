@@ -4,6 +4,8 @@ import cbor2
 import hashlib
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -157,7 +159,23 @@ class WebAuthnFlowTests(unittest.TestCase):
         with self.assertRaises(OwnerAuthError):
             decrypt_owner_secret(encrypted_after, aad=b"gateway-owner-root-totp", master_key=self.master)
 
-        # A fresh authenticator simulates process restart with GATEWAY_MASTER_KEY updated.
+        readiness_check = """import os, sys
+from apps.api.gateway.owner_auth import OwnerAuthenticator
+from apps.api.gateway.storage import Storage
+auth = OwnerAuthenticator(Storage(sys.argv[1]), master_key=os.environ['GATEWAY_MASTER_KEY'])
+print('READY' if auth.production_ready() else 'NOT_READY')
+"""
+        def check_subprocess(master_key):
+            environment = os.environ.copy()
+            environment["GATEWAY_MASTER_KEY"] = master_key
+            return subprocess.run([sys.executable, "-c", readiness_check, self.store.path],
+                                  env=environment, capture_output=True, text=True, timeout=10)
+        new_process = check_subprocess(new_master)
+        self.assertEqual((new_process.returncode, new_process.stdout.strip()), (0, "READY"), new_process.stderr)
+        old_process = check_subprocess(self.master)
+        self.assertNotEqual(old_process.returncode, 0, "old key must fail after process restart")
+
+        # A fresh authenticator simulates the restarted service for passkey + TOTP login.
         restarted = OwnerAuthenticator(self.store, origin="http://localhost:8080", master_key=new_master,
                                        clock=lambda: self.now[0])
         self.assertTrue(restarted.production_ready())
