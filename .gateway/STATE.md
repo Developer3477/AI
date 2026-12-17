@@ -14,14 +14,15 @@
 - TOTP enrollment confirmation requires short-lived, single-use token; schema migration supports pending token hash/expiry.
 
 ## Verification evidence
-- Local `make test`: **42 passed, 1 Playwright E2E skipped locally** (no local Chromium).
-- `python3 -m compileall -q apps tests scripts`, `git diff --check`, secret scan, and pinned dependency audit: pass on current edits.
-- GitHub Actions CI run: **success** on commit `c809b15e13e77061808253f98505e8e23ec4a42b`; `test` required check, Chromium install, `GATEWAY_E2E=1`, tests, compile, whitespace, secret scan, pip-audit: https://github.com/Developer3477/AI/actions/runs/50090162802
-- Previous CI run `50086810227` also passed on prior head. CI is green on the current pushed head.
-- New security tests cover soft tenant deletion, owner tenant protection, cap update validation/enforcement/audit, audit-disable prohibition, secret rotation rewrap/old-key rejection, and route action-bound step-up. Existing key revoke/revoke-all immediate enforcement tests pass.
-- Owner reports `main` branch protection enabled with the CI check required.
-- Live Ollama remains unverified in this sandbox; no target-hardware provenance/usage/ledger/audit/cap/prompt-redaction smoke evidence. Fake-provider tests are not accepted.
-- Owner real passkey + TOTP enrollment, offline recovery storage, and recovery/login/step-up check remain pending.
+- Local `make test`: **42 passed, 1 Playwright E2E skipped locally** (no local Chromium); separate disposable DB rotation test: 6 passed including `test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart`.
+- `python3 -m compileall -q apps tests scripts`, `git diff --check`, secret scan, and pinned dependency audit: pass.
+- Previous GitHub CI runs passed the generic `test` job but only exercised the browser case via unittest discovery; that is not accepted as explicit browser-E2E evidence.
+- **CI browser E2E = NOT RUN** until the newly added dedicated step installs Chromium/system dependencies, runs `tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke`, and rejects skips or missing collection. Previous CI runs do not close this gap.
+- Required status check name: `test`; awaiting a green run of the explicit step on the pushed head.
+- New security tests cover soft tenant deletion, owner tenant protection, cap update validation/enforcement/audit, audit-disable prohibition, secret rotation rewrap/old-key rejection after simulated restart, and action-bound step-up. Individual/revoke-all keys are immediately unusable after revocation.
+- Branch protection required check = owner-managed; no GitHub rulesets were modified.
+- Live Ollama smoke test = pending owner; no target-hardware provenance/usage/ledger/audit/cap/prompt-redaction evidence. Fake-provider tests do not count.
+- Owner passkey/TOTP/recovery verification = pending owner; enrollment, offline recovery storage, login, step-up and recovery remain to be tested locally.
 
 ## Remaining M0 blockers
 1. Run live Ollama inference against an actually installed model on target hardware; verify provider/model provenance, usage, audit/ledger integrity, cap denial, and prompt nonlogging.

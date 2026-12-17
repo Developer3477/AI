@@ -163,4 +163,19 @@
       say(`Revoked ${result.revoked} keys.`);
     } catch (error) { say(error.message); }
   });
+
+  byId("rotate-master-key").addEventListener("click", async () => {
+    const input = byId("new-master-key");
+    const newMasterKey = input.value.trim();
+    try {
+      if (!newMasterKey) throw new Error("Stage and enter the new key from the external secret store.");
+      const token = await stepup("master_secret.rotate");
+      const result = await api("/admin/api/security/master-secret/rotate", { new_master_key: newMasterKey },
+                               sessionToken, { "X-Owner-Step-Up": token });
+      say(result.rotated
+        ? "Master key rotated in this process. Update the external service environment to this same key before restart."
+        : "Master-key rotation did not complete.");
+    } catch (error) { say(error.message); }
+    finally { input.value = ""; }
+  });
 })();

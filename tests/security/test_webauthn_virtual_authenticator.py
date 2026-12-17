@@ -144,8 +144,8 @@ class WebAuthnFlowTests(unittest.TestCase):
             finally:
                 instance.server_close()
 
-    def test_master_secret_rotation_rewraps_totp_and_rejects_old_key(self):
-        self.enroll()
+    def test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart(self):
+        secret, _ = self.enroll()
         with self.store.connect() as db:
             encrypted_before = db.execute("SELECT totp_secret_enc FROM owner_auth_state WHERE id='root'").fetchone()[0]
         new_master = b64(b"R" * 32)
@@ -153,11 +153,23 @@ class WebAuthnFlowTests(unittest.TestCase):
         with self.store.connect() as db:
             encrypted_after = db.execute("SELECT totp_secret_enc FROM owner_auth_state WHERE id='root'").fetchone()[0]
         self.assertNotEqual(encrypted_before, encrypted_after)
-        seed = decrypt_owner_secret(encrypted_after, aad=b"gateway-owner-root-totp", master_key=new_master)
-        self.assertTrue(seed)
+        self.assertTrue(decrypt_owner_secret(encrypted_after, aad=b"gateway-owner-root-totp", master_key=new_master))
         with self.assertRaises(OwnerAuthError):
             decrypt_owner_secret(encrypted_after, aad=b"gateway-owner-root-totp", master_key=self.master)
-        self.assertTrue(self.auth.production_ready())
+
+        # A fresh authenticator simulates process restart with GATEWAY_MASTER_KEY updated.
+        restarted = OwnerAuthenticator(self.store, origin="http://localhost:8080", master_key=new_master,
+                                       clock=lambda: self.now[0])
+        self.assertTrue(restarted.production_ready())
+        options = restarted.login_options()
+        pending = restarted.verify_passkey_login(options["challenge_id"],
+                                                  self.virtual.assertion_response(options["options"]))
+        self.now[0] += 30
+        session = restarted.verify_login_totp(pending, totp(secret, self.now[0]))
+        self.assertTrue(restarted.session_hash(session))
+        with self.assertRaises(OwnerAuthError):
+            OwnerAuthenticator(self.store, origin="http://localhost:8080", master_key=self.master,
+                               clock=lambda: self.now[0]).production_ready()
         with self.store.connect() as db:
             self.assertIn("owner.master_secret.rotate", [r[0] for r in db.execute("SELECT action FROM audit")])
 

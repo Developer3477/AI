@@ -30,7 +30,7 @@ Owner passkeys/public credentials, TOTP seed, master encryption key, one-time bo
 | Provider URL SSRF/redirect | Only exact loopback root endpoint accepted; all redirects refused | provider endpoint and redirect tests |
 
 ## Known limitations
-- GitHub Actions installed Chromium and passed tests (Playwright E2E enabled), compile, whitespace, secret, and dependency checks on implementation commit `7244b80` (run 50089683784) and follow-up gate-report commit `c809b15` (run 50090162802).
+- Earlier CI installed Chromium and passed unittest discovery, but the browser E2E was not run as a dedicated no-skip step; **CI browser E2E = NOT RUN** until the newly added explicit runner step proves exact collection and pass.
 - Live Ollama on target hardware and real owner passkey/TOTP/recovery verification remain pending. Fake-provider tests are not accepted as live inference evidence.
 - Master-secret rewrap updates this process only. Operator must update the external `GATEWAY_MASTER_KEY` store before restart and verify production readiness after restart. There is no automated service-manager secret rotation.
 - Tenant deletion is soft deactivation, not erasure of historical ledger/audit records. Owner tier cannot be deactivated.
@@ -38,4 +38,4 @@ Owner passkeys/public credentials, TOTP seed, master encryption key, one-time bo
 - Threading server has a larger accept backlog but no measured per-tenant concurrency/queue governance. Rate limiting, backup/restore, audit export/signing, and denial-of-service testing remain open.
 
 ## Gate posture
-M0 remains development-only until current-head CI passes, live Ollama is verified on target hardware, owner completes offline recovery/passkey checks, and master-key operational rotation is confirmed. Never run production with the dev bearer; no paid providers or M1 features are enabled.
+M0 remains development-only until the explicit no-skip browser E2E passes in required CI, live Ollama is verified on target hardware, owner completes offline recovery/passkey checks, and master-key operational rotation is confirmed. Never run production with the dev bearer; no paid providers or M1 features are enabled.

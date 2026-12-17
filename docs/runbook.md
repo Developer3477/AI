@@ -23,18 +23,86 @@ Owner login is passkey assertion followed by TOTP. The session token is held in 
 
 ## Inference and tests
 - Ollama is configured only through `GATEWAY_OLLAMA_URL`, which must be HTTP loopback; redirects are refused.
-- `make test` installs pinned runtime requirements if needed and runs unit, contract, security, and protocol-level virtual-authenticator tests. The local Playwright test skips unless Chromium is installed and `GATEWAY_E2E=1` is set.
-- `make install-test` installs pinned browser-test dependencies. CI additionally installs Chromium and runs the Playwright virtual authenticator E2E with `GATEWAY_E2E=1`.
-- CI runs compile, whitespace, secret, dependency audit, and tests. Branch protection must be enabled by the repository owner.
+- `make test` runs unit, contract, security, and protocol-level virtual-authenticator tests. It is not evidence that the browser E2E ran.
+- `make install-test` installs pinned browser-test dependencies. The required CI job must install Chromium with system dependencies, then run the explicit command below. Its runner fails if the exact test is not collected, runs zero tests, or is skipped.
+- Exact local command after `make install-test` and `GATEWAY_E2E=1` (requires Chromium installed):
+  `.venv/bin/python scripts/run_browser_e2e.py tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke`
+- The explicit CI E2E step name is `Run explicit Playwright browser E2E (no skips allowed)`; it precedes `make test` inside required `test` job.
+- CI also compiles, checks whitespace, scans secrets, and audits pinned dependencies. Branch protection is owner-managed.
 
 ## State, backup, restore
-State is the SQLite DB under `./state`, not the application payload. Stop the process and copy the DB plus SQLite WAL/SHM files (or use SQLite's online backup API before it is added). Restrict state directory permissions to the service owner. Back up the owner-held `GATEWAY_MASTER_KEY` separately and securely; without it the encrypted TOTP seed is unrecoverable. Never store that key with the DB backup. Restore the DB and key only on the trusted host; verify both chains before serving.
+State is the SQLite DB under `./state` (or `GATEWAY_DB`), not the application payload. Restrict the state directory to the service account. Back up the owner-held `GATEWAY_MASTER_KEY` separately in the external secret manager; never place it beside the database backup. Use SQLite's online backup API so WAL state is included. Verify the ledger and audit chains before serving a restored database.
+
+## Master-secret rotation runbook
+This is a maintenance procedure. The old key remains the service's configured key until the database rewrap succeeds. The admin page's `Master-secret rotation` control submits the new key over the loopback-only owner session after a matching passkey step-up; request bodies are not logged. Never paste either key or a TOTP/recovery code into chat, a ticket, shell history, or a repository.
+
+### 1. Backup and pre-check
+Set `GATEWAY_DB` to the exact production database path (default `./state/gateway.sqlite3`). Schedule a brief maintenance window and prevent concurrent owner changes. Confirm current key is recoverable from the external secret manager without printing it, owner login works, and owner-auth state is active. Then verify chains and take an online SQLite backup:
+
+```sh
+export GATEWAY_DB="${GATEWAY_DB:-./state/gateway.sqlite3}"
+.venv/bin/python - <<'PY'
+import os, sqlite3
+from pathlib import Path
+from apps.api.gateway.storage import Storage
+path = Path(os.environ["GATEWAY_DB"]).resolve()
+store = Storage(str(path))
+assert store.verify_chain("ledger"), "ledger chain invalid; abort rotation"
+assert store.verify_chain("audit"), "audit chain invalid; abort rotation"
+with store.connect() as db:
+    state = db.execute("SELECT setup_state,totp_secret_enc FROM owner_auth_state WHERE id='root'").fetchone()
+assert state and state["setup_state"] == "active" and state["totp_secret_enc"], "owner TOTP is not active; abort"
+backup = path.with_name(path.name + ".pre-master-rotation.sqlite3")
+if backup.exists():
+    raise SystemExit(f"Refusing to overwrite existing backup: {backup}")
+src = sqlite3.connect(str(path))
+dst = sqlite3.connect(str(backup))
+try:
+    src.backup(dst)
+    result = dst.execute("PRAGMA integrity_check").fetchone()[0]
+    assert result == "ok", result
+finally:
+    dst.close(); src.close()
+os.chmod(backup, 0o600)
+print(f"Verified chains and SQLite backup: {backup}")
+PY
+```
+
+Keep this database backup and the old key in separate protected storage. Do not proceed if checks fail.
+
+### 2. Generate and stage the new key
+Generate 32 random bytes and encode base64url without padding, using a trusted local terminal:
+
+```sh
+NEW_GATEWAY_MASTER_KEY="$(python3 -c 'import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="))')"
+```
+
+Immediately add the value as a **staged version** in the external secret manager, verify it was stored, and keep it retrievable in the trusted operator session. Do not yet switch the running service's configured `GATEWAY_MASTER_KEY` from old to new. Never echo the variable, put it in a command argument, or save it in a file in the repository.
+
+### 3. Rotate, update external environment, restart—in this order
+1. While the service still runs with the old key configured, sign into `http://localhost:8080/admin`, paste the staged new value into **Master-secret rotation**, and confirm the passkey step-up. A success response means the SQLite TOTP seed has been rewrapped and the running process now holds the new key. If the response is ambiguous, stop and follow the crash/rollback guidance below; do not blindly repeat.
+2. Immediately change the service manager's `GATEWAY_MASTER_KEY` reference to that exact staged new version. Do not restart until this external update is confirmed.
+3. Restart the service. Check `/readyz`, confirm production readiness and both chains, then perform a fresh passkey + TOTP login. Do not return to service until all checks pass.
+
+### Crash window and rollback
+The database rewrap is transactional: a crash before commit leaves the old ciphertext/key; a crash after commit leaves new ciphertext and requires the new key. The environment is not changed by the app. Thus, after a crash between successful rotate and external-environment update, restarting with the old configured key will fail production readiness and owner TOTP decryption; inference remains unavailable. Set the service environment to the already-staged new key, restart, and verify readiness/login. Do not try the old key against the rotated database or run production with readiness failing.
+
+If the new key cannot start the service, stop it and preserve the current database before attempting recovery. First verify the staged key/version was copied correctly. If it is irretrievable or the DB is damaged, restore the pre-rotation SQLite backup **and** the old external key as a coordinated restore; this discards all DB changes made after the backup, so explicitly assess/audit that loss and keep the failed post-rotation DB copy. Re-verify both chains and owner login. Never restore only the old key against the rotated database or only the database without its matching key.
+
+### Disposable-instance rotation test evidence
+Run the focused protocol test suite on a disposable temporary SQLite database:
+
+```sh
+.venv/bin/python -m unittest discover -s tests/security -p test_webauthn_virtual_authenticator.py -v
+```
+
+`test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart` enrolls a virtual passkey/TOTP in a temporary DB, rotates from a disposable old key to a distinct new key, asserts old-key decryption/readiness fails, creates a fresh authenticator over the same DB with the new key (restart simulation), then completes WebAuthn + TOTP login. It does not touch production state. Keep the test result with the change evidence.
 
 ## Credential revocation and recovery
-Individual and all tenant API keys can be revoked from the owner UI/API only with a fresh action-bound passkey step-up. Revocation is audited and takes effect for new inference requests. Recovery codes are single-use hashes at rest; recovery clears old passkeys/sessions and requires full re-enrollment. If master-key rotation is required, it is not yet implemented as an API workflow; use a documented offline recovery procedure only after owner review.
+Individual and all tenant API keys can be revoked from the owner UI/API only with fresh action-bound passkey step-up. Revocation is audited and takes effect immediately for new inference requests. Tenant deletion soft-deactivates and preserves historical ledger/audit. Audit disable/pause is prohibited. Recovery codes are single-use hashes at rest; recovery clears old passkeys/sessions and requires full re-enrollment.
 
 ## Incident response
 Stop the process, preserve a copy of the database, verify audit/ledger chains, and investigate host/provider logs without collecting prompts. Do not disable audit. If the owner recovery flow is used, all old sessions and passkeys are revoked. If a chain mismatch occurs, fail closed and do not continue writes.
 
 ## Limitations
-Live Ollama has not yet been verified in the build environment. Browser virtual-authenticator E2E is not yet configured (tests exercise protocol-level WebAuthn with real signatures). No paid providers, streaming, wallet billing, USB image, audit export/signing, or multi-node mode. No master-secret-rotation, tenant-delete, spend-cap-change, or audit-disable route exists. Do not treat this M0 development slice as production approved.
+Live Ollama has not yet been verified on target hardware. Until the explicit CI step runs and logs a pass for the Playwright test, browser E2E status is NOT RUN; Chromium installation or unittest discovery alone is not evidence. No paid providers, streaming, wallet billing, USB image, audit export/signing, or multi-node mode. Audit disable/pause is deliberately prohibited. Do not treat this M0 development slice as production approved.

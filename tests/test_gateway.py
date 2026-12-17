@@ -184,12 +184,16 @@ class GatewayTests(unittest.TestCase):
         status, _, _ = self.request(path, key=self.owner_token, body={"new_master_key": new_key}, method="POST")
         self.assertEqual(status, 403)
         self.issue_stepup("master_secret.rotate", session, token)
-        status, _, result = self.request(path, key=session, body={"new_master_key": new_key}, method="POST",
-                                         extra_headers={"X-Owner-Step-Up": token})
+        output = io.StringIO()
+        with redirect_stdout(output):
+            status, _, result = self.request(path, key=session, body={"new_master_key": new_key}, method="POST",
+                                             extra_headers={"X-Owner-Step-Up": token})
         # This fixture has no enrolled TOTP seed, so the protected operation must fail closed.
         self.assertEqual(status, 409, result)
+        self.assertNotIn(new_key, output.getvalue(), "request logs must never contain the submitted secret")
         with self.store.connect() as db:
             self.assertEqual(db.execute("SELECT consumed FROM step_up_tokens WHERE token_hash=?", (digest(token),)).fetchone()[0], 1)
+            self.assertNotIn(new_key, repr([tuple(row) for row in db.execute("SELECT detail_json FROM audit")]))
 
     def test_admin_create_audited(self):
         status, _, result = self.request("/admin/api/tenants", key=self.owner_token,
