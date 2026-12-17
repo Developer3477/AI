@@ -14,11 +14,12 @@
 - TOTP enrollment confirmation requires short-lived, single-use token; schema migration supports pending token hash/expiry.
 
 ## Verification evidence
-- Local `make test`: **42 passed, 1 Playwright E2E skipped locally** (no local Chromium); separate disposable DB rotation test: 6 passed including `test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart`.
+- Local `make test`: **42 passed, 1 Playwright E2E skipped locally** (no local Chromium); disposable DB rotation suite: 6 passed including `test_master_secret_rotation_rewraps_and_new_key_totp_login_after_restart`.
 - `python3 -m compileall -q apps tests scripts`, `git diff --check`, secret scan, and pinned dependency audit: pass.
+- The no-skip E2E runner, test changes, rotation runbook, and evidence docs are pushed in `b47e49b`. Workflow-step patch remains local only because GitHub rejected workflow-file push for missing `workflows` permission; do not count existing CI runs as E2E evidence.
 - Previous GitHub CI runs passed the generic `test` job but only exercised the browser case via unittest discovery; that is not accepted as explicit browser-E2E evidence.
-- **CI browser E2E = NOT RUN** until the newly added dedicated step installs Chromium/system dependencies, runs `tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke`, and rejects skips or missing collection. Previous CI runs do not close this gap.
-- Required status check name: `test`; awaiting a green run of the explicit step on the pushed head.
+- **CI browser E2E = NOT RUN** until the dedicated step installs Chromium/system dependencies, runs `tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke`, and rejects skips or missing collection. Previous CI runs do not close this gap.
+- Required status check name: `test`. The explicit step cannot be published/run until the owner adds the workflow change or GitHub authorization includes workflow-file updates.
 - New security tests cover soft tenant deletion, owner tenant protection, cap update validation/enforcement/audit, audit-disable prohibition, secret rotation rewrap/old-key rejection after simulated restart, and action-bound step-up. Individual/revoke-all keys are immediately unusable after revocation.
 - Branch protection required check = owner-managed; no GitHub rulesets were modified.
 - Live Ollama smoke test = pending owner; no target-hardware provenance/usage/ledger/audit/cap/prompt-redaction evidence. Fake-provider tests do not count.
