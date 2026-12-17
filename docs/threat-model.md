@@ -40,4 +40,4 @@ Owner passkeys/public credentials, TOTP seed, master encryption key, one-time bo
 - Threading server has a larger accept backlog but no measured per-tenant concurrency/queue governance. Rate limiting, backup/restore, audit export/signing, and denial-of-service testing remain open.
 
 ## Gate posture
-M0 remains development-only until the explicit no-skip browser E2E passes in required CI, live Ollama is verified on target hardware, owner completes offline recovery/passkey checks, and master-key operational rotation is confirmed. Never run production with the dev bearer; no paid providers or M1 features are enabled.
+M0 remains development-only until live Ollama is verified on target hardware, the owner completes offline recovery/passkey checks, and installed-service master-key rotation is confirmed. The explicit no-skip browser E2E has passed in required CI (run `50124905898`); this does not complete the remaining M0 gates. Never run production with the dev bearer; no paid providers or M1 features are enabled.
