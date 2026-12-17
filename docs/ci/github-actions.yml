@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GATEWAY_E2E: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: make install-test
+
+      - name: Install Chromium and system dependencies
+        run: .venv/bin/python -m playwright install --with-deps chromium
+
+      - name: Run explicit Playwright browser E2E (no skips allowed)
+        run: >-
+          .venv/bin/python scripts/run_browser_e2e.py
+          tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke
+
+      - name: Run unit and security test suite
+        run: make test
+
+      - name: Compile Python
+        run: python3 -m compileall -q apps tests scripts
+
+      - name: Check whitespace
+        run: git diff --check
+
+      - name: Scan source for secrets
+        run: python3 scripts/secret_scan.py
+
+      - name: Audit dependencies
+        run: |
+          .venv/bin/python -m pip install --disable-pip-version-check pip-audit==2.9.0
+          .venv/bin/pip-audit -r apps/api/gateway/requirements.txt -r apps/api/gateway/requirements-test.txt
