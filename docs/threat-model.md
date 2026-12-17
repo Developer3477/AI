@@ -30,7 +30,7 @@ Owner passkeys/public credentials, TOTP seed, master encryption key, one-time bo
 | Provider URL SSRF/redirect | Only exact loopback root endpoint accepted; all redirects refused | provider endpoint and redirect tests |
 
 ## Known limitations
-- GitHub Actions installed Chromium and passed tests (Playwright E2E enabled), compile, whitespace, secret, and dependency checks on current commit `7244b809114ff9385ccf451a442cbe8b03f3e950` (run 50089683784).
+- GitHub Actions installed Chromium and passed tests (Playwright E2E enabled), compile, whitespace, secret, and dependency checks on implementation commit `7244b80` (run 50089683784) and follow-up gate-report commit `c809b15` (run 50090162802).
 - Live Ollama on target hardware and real owner passkey/TOTP/recovery verification remain pending. Fake-provider tests are not accepted as live inference evidence.
 - Master-secret rewrap updates this process only. Operator must update the external `GATEWAY_MASTER_KEY` store before restart and verify production readiness after restart. There is no automated service-manager secret rotation.
 - Tenant deletion is soft deactivation, not erasure of historical ledger/audit records. Owner tier cannot be deactivated.

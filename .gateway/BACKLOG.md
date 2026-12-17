@@ -12,7 +12,7 @@
 - [x] Audit disable/pause deliberately prohibited, including matching step-up; attempts audited.
 - [x] Security tests for each implemented operation, its action binding, owner-tenant protection, history preservation, invalid cap, and cryptographic key rotation.
 - [x] GitHub CI with Chromium / Playwright virtual-authenticator E2E, compilation, diff, secret scan, and pip-audit passed on commit `b9ecfea5df45eaa2181b1289562dd89c2f0c0754` (run 50086810227).
-- [x] Run all local checks, push to active branch, and require CI green on current commit `7244b80` (run 50089683784).
+- [x] Run all local checks, push to active branch, and require CI green: implementation head `7244b80` (run 50089683784) and latest gate-report head `c809b15` (run 50090162802).
 - [ ] Owner personally tests a real local passkey/TOTP enrollment and login, step-up, recovery; recovery code stored offline/off-host. Never send secrets or codes in chat.
 - [ ] Live Ollama smoke on target hardware and real installed model. Verify local response/provenance, usage, audit and ledger, cap denial, and prompt nonlogging. Fakes do not satisfy this.
 - [ ] Before restarting after master-key rotation, operator updates `GATEWAY_MASTER_KEY` in the external service secret store with the same new key; app does not persist secrets into service-manager configuration.

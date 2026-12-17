@@ -16,7 +16,7 @@
 ## Verification evidence
 - Local `make test`: **42 passed, 1 Playwright E2E skipped locally** (no local Chromium).
 - `python3 -m compileall -q apps tests scripts`, `git diff --check`, secret scan, and pinned dependency audit: pass on current edits.
-- GitHub Actions CI run: **success** on current commit `7244b809114ff9385ccf451a442cbe8b03f3e950`; `test` required check, Chromium install, `GATEWAY_E2E=1`, tests, compile, whitespace, secret scan, pip-audit: https://github.com/Developer3477/AI/actions/runs/50089683784
+- GitHub Actions CI run: **success** on commit `c809b15e13e77061808253f98505e8e23ec4a42b`; `test` required check, Chromium install, `GATEWAY_E2E=1`, tests, compile, whitespace, secret scan, pip-audit: https://github.com/Developer3477/AI/actions/runs/50090162802
 - Previous CI run `50086810227` also passed on prior head. CI is green on the current pushed head.
 - New security tests cover soft tenant deletion, owner tenant protection, cap update validation/enforcement/audit, audit-disable prohibition, secret rotation rewrap/old-key rejection, and route action-bound step-up. Existing key revoke/revoke-all immediate enforcement tests pass.
 - Owner reports `main` branch protection enabled with the CI check required.
