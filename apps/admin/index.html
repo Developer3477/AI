@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GATEWAY Owner</title>
+  <style>
+    body{font:16px system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#18212f;background:#f7f8fb}
+    section{background:white;border:1px solid #d8deea;border-radius:10px;padding:1rem;margin:1rem 0}
+    label{display:block;margin:.7rem 0}input{padding:.6rem;width:min(100%,34rem);box-sizing:border-box}
+    button{padding:.65rem 1rem;margin:.25rem;background:#173d72;color:white;border:0;border-radius:6px;cursor:pointer}
+    #status{white-space:pre-wrap;overflow-wrap:anywhere}.secret{font-family:monospace;font-weight:bold;color:#8b1832}
+  </style>
+  <script src="/admin.js" defer></script>
+</head>
+<body>
+  <h1>GATEWAY Owner Control</h1>
+  <p>Local-only setup and administration. Use <code>http://localhost</code>. Do not share recovery codes or TOTP secrets.</p>
+  <section>
+    <h2>Initial enrollment / recovery re-enrollment</h2>
+    <label>One-time local bootstrap code or recovery enrollment ticket
+      <input id="enroll-code" autocomplete="off" spellcheck="false"></label>
+    <label>Owner display name <input id="owner-name" value="Owner" maxlength="100"></label>
+    <button id="register">Register passkey</button>
+    <label>TOTP code <input id="enroll-totp" inputmode="numeric" autocomplete="one-time-code"></label>
+    <button id="confirm-totp">Confirm TOTP and issue recovery code</button>
+  </section>
+  <section>
+    <h2>Owner login</h2>
+    <button id="login">Sign in with passkey</button>
+    <label>TOTP code <input id="login-totp" inputmode="numeric" autocomplete="one-time-code"></label>
+    <button id="finish-login">Finish login with TOTP</button>
+    <button id="logout">Log out</button>
+  </section>
+  <section>
+    <h2>Recovery</h2>
+    <label>Single-use recovery code <input id="recovery-code" autocomplete="off" spellcheck="false"></label>
+    <button id="recover">Start recovery (forces re-enrollment)</button>
+  </section>
+  <section>
+    <h2>Destructive key controls</h2>
+    <label>Public key ID <input id="key-id" placeholder="key_…"></label>
+    <button id="revoke-key">Passkey step-up and revoke key</button>
+    <button id="revoke-all">Passkey step-up and revoke all keys</button>
+  </section>
+  <section><h2>Status</h2><div id="status" role="status" aria-live="polite"></div></section>
+</body>
+</html>

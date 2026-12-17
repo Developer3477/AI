@@ -6,11 +6,13 @@ import json
 import os
 import secrets
 import uuid
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 from .provider import OllamaProvider, ProviderError
 from .storage import Storage, digest
+from .owner_auth import OwnerAuthenticator, OwnerAuthError
 
 DB_PATH = os.environ.get("GATEWAY_DB", "./state/gateway.sqlite3")
 ADMIN_DEV_BEARER = os.environ.get("ADMIN_DEV_BEARER", "")
@@ -46,6 +48,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
         if request_id:
             self.send_header("X-Request-Id", request_id)
         for key, value in (headers or {}).items():
@@ -97,6 +102,26 @@ class GatewayHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         request_id = "req_" + uuid.uuid4().hex
         path = urlparse(self.path).path
+        if path in {"/admin", "/admin/", "/admin.js"}:
+            if not self._peer_is_loopback():
+                return self._error(403, "Local owner UI only", "authentication_error", "loopback_required", request_id)
+            name = "index.html" if path in {"/admin", "/admin/"} else "admin.js"
+            content_type = "text/html; charset=utf-8" if name.endswith(".html") else "text/javascript; charset=utf-8"
+            file_path = Path(__file__).resolve().parents[2] / "admin" / name
+            try:
+                body = file_path.read_bytes()
+            except OSError:
+                return self._error(404, "Owner UI not installed", "invalid_request_error", "not_found", request_id)
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/healthz":
             return self._send(200, {"status": "ok"}, request_id)
         if path == "/readyz":
@@ -123,27 +148,138 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 return self._send(200, {"data": self.storage.tenants()}, request_id)
         return self._error(404, "Not found", "invalid_request_error", "not_found", request_id)
 
+    def _bearer(self) -> str:
+        auth = self.headers.get("Authorization", "")
+        return auth[7:] if auth.startswith("Bearer ") else ""
+
+    def _auth_origin_ok(self) -> bool:
+        origin = self.headers.get("Origin", "")
+        host = self.headers.get("Host", "").lower()
+        expected = self.owner_auth.origin
+        return self._peer_is_loopback() and origin == expected and host == urlparse(expected).netloc.lower()
+
     def _admin_authorized(self, request_id: str) -> bool:
         peer_ok = self._peer_is_loopback()
-        auth = self.headers.get("Authorization", "")
-        supplied = auth[7:] if auth.startswith("Bearer ") else ""
-        accepted = bool(peer_ok and ADMIN_DEV_BEARER and hmac.compare_digest(digest(supplied), digest(ADMIN_DEV_BEARER)))
+        supplied = self._bearer()
+        mode = os.environ.get("GATEWAY_MODE", "development").strip().lower()
+        session_hash = self.owner_auth.session_hash(supplied) if supplied else None
+        dev_ok = mode not in {"prod", "production"} and bool(ADMIN_DEV_BEARER) and hmac.compare_digest(digest(supplied), digest(ADMIN_DEV_BEARER))
+        accepted = bool(peer_ok and (session_hash or dev_ok))
+        self.admin_session_token = supplied if session_hash else None
         try:
             self.storage.audit("owner" if accepted else "unknown", "auth.admin", {"accepted": accepted, "loopback_peer": peer_ok, "request_id": request_id})
         except Exception:
             self._error(503, "Audit unavailable; action denied", "server_error", "audit_unavailable", request_id)
-            return False
-        if not peer_ok or not ADMIN_DEV_BEARER:
-            self._error(403, "Owner admin unavailable", "authentication_error", "admin_denied", request_id)
             return False
         if not accepted:
             self._error(401, "Owner authentication required", "authentication_error", "admin_auth_required", request_id)
             return False
         return True
 
+    def _owner_auth_post(self, path: str, request_id: str) -> bool:
+        if not self._auth_origin_ok():
+            try:
+                self.storage.audit("unknown", "owner.auth.origin_denied", {"route": path, "request_id": request_id})
+            except Exception:
+                self._error(503, "Audit unavailable; authentication denied", "server_error", "audit_unavailable", request_id)
+                return True
+            self._error(403, "Owner authentication is localhost-origin only", "authentication_error", "origin_denied", request_id)
+            return True
+        data = self._json_body(request_id)
+        if data is None:
+            return True
+        try:
+            if path == "/admin/api/auth/register/options":
+                result = self.owner_auth.registration_options(data.get("bootstrap_code", ""), data.get("owner_name", ""))
+                return self._send(200, result, request_id)
+            if path == "/admin/api/auth/register/verify":
+                result = self.owner_auth.verify_registration(data.get("challenge_id", ""), data.get("credential", {}))
+                return self._send(200, result, request_id)
+            if path == "/admin/api/auth/totp/confirm":
+                recovery = self.owner_auth.confirm_totp(data.get("totp_enrollment_token", ""), data.get("code", ""))
+                return self._send(200, {"recovery_code": recovery, "shown_once": True}, request_id)
+            if path == "/admin/api/auth/login/options":
+                return self._send(200, self.owner_auth.login_options(), request_id)
+            if path == "/admin/api/auth/login/verify":
+                token = self.owner_auth.verify_passkey_login(data.get("challenge_id", ""), data.get("credential", {}))
+                return self._send(200, {"pending_totp": token}, request_id)
+            if path == "/admin/api/auth/login/totp":
+                token = self.owner_auth.verify_login_totp(data.get("pending_totp", ""), data.get("code", ""))
+                return self._send(200, {"session_token": token, "expires_in": 900}, request_id)
+            if path == "/admin/api/auth/recover":
+                ticket = self.owner_auth.recover(data.get("recovery_code", ""))
+                return self._send(200, {"reenrollment_ticket": ticket, "expires_in": 600}, request_id)
+            if path == "/admin/api/auth/step-up/options":
+                result = self.owner_auth.stepup_options(self._bearer(), data.get("action", ""))
+                return self._send(200, result, request_id)
+            if path == "/admin/api/auth/step-up/verify":
+                token = self.owner_auth.verify_stepup(self._bearer(), data.get("challenge_id", ""), data.get("credential", {}))
+                return self._send(200, {"step_up_token": token, "expires_in": 90}, request_id)
+            if path == "/admin/api/auth/logout":
+                session_hash = self.owner_auth.session_hash(self._bearer())
+                if not session_hash:
+                    raise OwnerAuthError("session expired")
+                with self.storage.connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("UPDATE owner_sessions SET revoked=1 WHERE session_hash=?", (session_hash,))
+                    self.storage._audit(db, "owner", "owner.logout", {})
+                    db.commit()
+                return self._send(200, {"logged_out": True}, request_id)
+            return self._error(404, "Not found", "invalid_request_error", "not_found", request_id)
+        except OwnerAuthError:
+            try:
+                self.storage.audit("unknown", "owner.auth.denied", {"route": path, "request_id": request_id})
+            except Exception:
+                return self._error(503, "Audit unavailable; authentication denied", "server_error", "audit_unavailable", request_id)
+            return self._error(401, "Owner authentication ceremony denied", "authentication_error", "owner_auth_denied", request_id)
+        except Exception:
+            try:
+                self.storage.audit("unknown", "owner.auth.error", {"route": path, "request_id": request_id})
+            except Exception:
+                return self._error(503, "Audit unavailable; authentication denied", "server_error", "audit_unavailable", request_id)
+            return self._error(503, "Owner authentication unavailable", "server_error", "owner_auth_unavailable", request_id)
+
+    def _owner_destructive_post(self, path: str, request_id: str) -> bool:
+        if not self._admin_authorized(request_id):
+            return True
+        session_token = self.admin_session_token
+        if not session_token:
+            self._error(403, "Development bearer cannot authorize destructive actions", "authentication_error", "step_up_required", request_id)
+            return True
+        if path == "/admin/api/keys/revoke-all":
+            action = "key.revoke_all"
+            key_id = None
+        elif path.startswith("/admin/api/keys/") and path.endswith("/revoke"):
+            action = "key.revoke"
+            key_id = path.removeprefix("/admin/api/keys/").removesuffix("/revoke").strip("/")
+            if not key_id.startswith("key_") or "/" in key_id:
+                self._error(404, "Key not found", "invalid_request_error", "key_not_found", request_id)
+                return True
+        else:
+            return False
+        stepup = self.headers.get("X-Owner-Step-Up", "")
+        if not self.owner_auth.consume_stepup(stepup, session_token, action):
+            self._error(403, "Fresh action-bound passkey step-up required", "authentication_error", "step_up_denied", request_id)
+            return True
+        if key_id is None:
+            count = self.storage.revoke_all_keys()
+            self._send(200, {"revoked": count}, request_id)
+            return True
+        if not self.storage.revoke_key(key_id):
+            self._error(404, "Key not found or already revoked", "invalid_request_error", "key_not_found", request_id)
+            return True
+        self._send(200, {"key_id": key_id, "revoked": True}, request_id)
+        return True
+
     def do_POST(self):
         request_id = "req_" + uuid.uuid4().hex
         path = urlparse(self.path).path
+        if path.startswith("/admin/api/auth/"):
+            return self._owner_auth_post(path, request_id)
+        if path.startswith("/admin/api/keys/"):
+            handled = self._owner_destructive_post(path, request_id)
+            if handled:
+                return
         if path.startswith("/admin/api/"):
             if not self._admin_authorized(request_id):
                 return
@@ -227,28 +363,48 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
 
 def create_server(host: str | None = None, port: int | None = None, storage: Storage | None = None, provider=None):
-    if os.environ.get("GATEWAY_MODE", "development").strip().lower() in {"prod", "production"}:
-        raise RuntimeError("Production startup refused: owner WebAuthn + TOTP auth is not implemented")
-    if not ADMIN_DEV_BEARER:
+    mode = os.environ.get("GATEWAY_MODE", "development").strip().lower()
+    dev_mode = mode not in {"prod", "production"}
+    dev_bearer = os.environ.get("ADMIN_DEV_BEARER", ADMIN_DEV_BEARER)
+    if dev_mode and not dev_bearer:
         raise RuntimeError("ADMIN_DEV_BEARER is required for the development-only admin API")
+    if not dev_mode and dev_bearer:
+        raise RuntimeError("Production startup refused: ADMIN_DEV_BEARER is configured")
     host = host if host is not None else os.environ.get("GATEWAY_HOST", "127.0.0.1")
     if host not in {"127.0.0.1", "::1", "localhost"}:
         raise ValueError("M0 server must bind to loopback")
-    server = GatewayHTTPServer((host, port if port is not None else int(os.environ.get("GATEWAY_PORT", "8080"))), GatewayHandler)
+    store = storage or Storage(DB_PATH)
+    configured_port = port if port is not None else int(os.environ.get("GATEWAY_PORT", "8080"))
+    server = GatewayHTTPServer((host, configured_port), GatewayHandler)
     server.daemon_threads = True
-    server.RequestHandlerClass.storage = storage or Storage(DB_PATH)
+    origin = os.environ.get("GATEWAY_ORIGIN", f"http://localhost:{server.server_port}")
+    owner_auth = OwnerAuthenticator(store, rp_id=os.environ.get("GATEWAY_RP_ID", "localhost"),
+                                    origin=origin, master_key=os.environ.get("GATEWAY_MASTER_KEY"))
+    if not dev_mode:
+        try:
+            ready = owner_auth.production_ready()
+        except Exception as exc:
+            server.server_close()
+            raise RuntimeError("Production startup requires enrolled WebAuthn + TOTP owner and usable GATEWAY_MASTER_KEY") from exc
+        if not ready:
+            server.server_close()
+            raise RuntimeError("Production startup requires enrolled WebAuthn + TOTP owner and GATEWAY_MASTER_KEY")
+    server.RequestHandlerClass.storage = store
+    server.RequestHandlerClass.owner_auth = owner_auth
     server.RequestHandlerClass.provider = provider or OllamaProvider(
         os.environ.get("GATEWAY_OLLAMA_URL", "http://127.0.0.1:11434"), MODEL)
     return server
 
 
 def main():
-    if os.environ.get("GATEWAY_MODE", "development").strip().lower() in {"prod", "production"}:
-        raise SystemExit("Production startup refused: owner WebAuthn + TOTP auth is not implemented")
-    if not os.environ.get("ADMIN_DEV_BEARER", ""):
-        raise SystemExit("Set ADMIN_DEV_BEARER to run the development-only admin API")
+    mode = os.environ.get("GATEWAY_MODE", "development").strip().lower()
+    if mode not in {"prod", "production"} and not os.environ.get("ADMIN_DEV_BEARER", ""):
+        raise SystemExit("Set ADMIN_DEV_BEARER for development, or configure enrolled owner auth for production")
+    if mode in {"prod", "production"} and os.environ.get("ADMIN_DEV_BEARER", ""):
+        raise SystemExit("Production startup refused: ADMIN_DEV_BEARER is configured")
     server = create_server()
-    print(f"GATEWAY listening on loopback port {server.server_port}; admin auth is bootstrap/dev-only")
+    auth_mode = "passkey + TOTP" if mode in {"prod", "production"} else "development-only bearer + localhost enrollment"
+    print(f"GATEWAY listening on loopback port {server.server_port}; admin auth mode: {auth_mode}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

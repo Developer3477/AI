@@ -1,20 +1,36 @@
-# API (M0)
+# API (M0 development slice)
 
-Base URL defaults to `http://127.0.0.1:8080`. Tenant endpoints require `Authorization: Bearer <tenant-api-key>`. Keys are emitted once by bootstrap and cannot be read back.
+Base inference URL defaults to `http://127.0.0.1:8080`; the owner browser UI uses `http://localhost:8080/admin` for WebAuthn. All server binds are loopback-only. There is no CORS allowance. Tenant endpoints require `Authorization: Bearer <tenant-api-key>`; API keys use `gw_<key-id>.<secret>` format, are returned once, hashed at rest, and revocable by the owner.
 
-## `POST /v1/chat/completions`
-OpenAI-compatible subset: `model` (optional; defaults to `local`), `messages` (required), `max_tokens` (optional, default 256, bounded by configured request limit), and `temperature` (optional). Returns a non-streaming completion with `usage` and `gateway` provenance (`provider`, `model`, `cache_hit`, `request_id`, `estimated_cost_usd`). Local owner cost is zero. Prompt bodies are not logged or stored. Unsupported options are rejected rather than silently ignored.
+## Inference
+- `POST /v1/chat/completions`: supported fields are `model`, text `messages`, `max_tokens`, and `temperature`; streaming, tools, and multimodal inputs are rejected. Returns completion, model-reported/fallback usage, and `gateway` provenance (`provider`, `model`, `cache_hit`, `request_id`, `estimated_cost_usd`).
+- `GET /v1/models`: returns the configured local Ollama model.
+- `GET /v1/usage`: reads only the authenticated tenant's last 100 ledger entries.
+- `GET /healthz`, `GET /readyz`: liveness and storage/hash-chain readiness.
 
-Response headers include `X-Request-Id`, `X-Gateway-Provider`, `X-Gateway-Model`, and `X-Gateway-Cache`.
+Response headers include `X-Request-Id`, `X-Gateway-Provider`, `X-Gateway-Model`, and `X-Gateway-Cache`. Local owner cost is zero. Request bodies are not logged or stored.
 
-## `GET /v1/models`
-Lists the single configured local model, if configured.
+## Owner WebAuthn/TOTP API
+Browser-facing auth endpoints require a loopback peer, exact configured `Origin`, and matching `Host`; default origin is `http://localhost:<port>`. Credential JSON uses the WebAuthn JSON/base64url format handled by py_webauthn.
 
-## Health
-`GET /healthz` is process liveness; `GET /readyz` verifies storage availability and both hash chains. Neither reveals secrets.
+- `POST /admin/api/auth/register/options` with `{bootstrap_code, owner_name}` or a recovery enrollment ticket in `bootstrap_code` returns a one-use WebAuthn registration challenge.
+- `POST /admin/api/auth/register/verify` with `{challenge_id, credential}` verifies origin/RP/challenge/user-verification and returns `totp_secret` and `otpauth_uri` once.
+- `POST /admin/api/auth/totp/confirm` with `{totp_enrollment_token,code}` confirms TOTP and returns one single-use recovery code once. The enrollment token is short-lived, bound to the pending setup, and stored only as a hash.
+- `POST /admin/api/auth/login/options`, `/login/verify` `{challenge_id,credential}`, then `/login/totp` `{pending_totp,code}` implement passkey then TOTP. Successful login returns a 15-minute bearer session.
+- `POST /admin/api/auth/recover` `{recovery_code}` invalidates prior passkeys/sessions and returns a 10-minute one-time re-enrollment ticket.
+- `POST /admin/api/auth/step-up/options` `{action}` and `/step-up/verify` `{challenge_id,credential}` require an owner session and issue an action-bound single-use step-up token valid for 90 seconds.
+- `POST /admin/api/auth/logout` revokes the current owner session.
 
-## Admin
-`GET /admin/api/tenants` and `POST /admin/api/tenants` require `Authorization: Bearer $ADMIN_DEV_BEARER` and a loopback peer. This bearer is development-only; production mode is refused. Create payload accepts a display name and daily token limit. The response returns a new API key once. The bootstrapped owner is seeded as the sole owner tenant; one FREE tenant is seeded at initialization. Admin auth is not passkey + TOTP. Tenant API-key revoke/rotation is not implemented in this slice; do not rely on these credentials for production.
+TOTP secrets are AES-GCM encrypted at rest using the owner-held `GATEWAY_MASTER_KEY`. Recovery code hashes are stored; raw codes are not. The localhost UI stores the session only in tab memory.
+
+## Destructive key operations
+- `POST /admin/api/keys/{key_id}/revoke` requires an owner session plus `X-Owner-Step-Up` token bound to `key.revoke`.
+- `POST /admin/api/keys/revoke-all` requires step-up bound to `key.revoke_all`.
+
+Both actions audit and take effect immediately. The development-only `ADMIN_DEV_BEARER` cannot call either destructive endpoint. Other destructive routes (tenant deletion, master-key rotation, audit disable, spend-cap change) do not exist in this M0 slice.
+
+## Development bootstrap and production
+`python -m apps.api.gateway.cli init` is local CLI-only, creates exactly one OWNER and one FREE tenant, prints their keys and one owner-enrollment code once. Older dev databases can use local CLI `owner-bootstrap` once. `ADMIN_DEV_BEARER` is accepted only in development. `GATEWAY_MODE=production` refuses the dev bearer and requires active passkey/TOTP state plus working master-key decryption.
 
 ## Errors
-Errors use `{"error":{"message":"...","type":"...","code":"..."}}`. Authentication failures are 401, quota exhaustion is 429, invalid input is 400, and local provider unavailability is 503. Request IDs are returned on all API responses.
+OpenAI-style errors use `{"error":{"message":"...","type":"...","code":"..."}}`. Authentication failures are 401, quota exhaustion is 429, invalid input is 400, local provider unavailability is 503. Auth ceremony responses do not reveal credentials or stored secrets.

@@ -1,33 +1,34 @@
-# Invariant-to-test matrix
+# Invariant-to-test matrix (M0 remains open)
 
-## Implemented and tested in the M0 development slice
+## Executable evidence
 
 | Invariant | Test / evidence | Status |
 |---|---|---|
-| Tenant inference needs a valid credential; own-usage scope only | `test_auth_and_tenant_scope` | Pass |
-| Tenant credentials cannot administer; owner bootstrap credential required | `test_admin_requires_owner_secret` | Pass (dev auth only) |
-| Admin rejects non-loopback peer and default server bind is loopback | `test_admin_rejects_remote_peer`; `test_server_refuses_non_loopback_bind`; `test_default_bind_is_loopback` | Pass |
-| Quota reservation is atomic before provider call and aggregate stays under the daily cap in a concurrent HTTP burst | `test_quota_reservation_is_atomic`; `test_parallel_http_requests_cannot_exceed_daily_cap` | Pass (fake local provider) |
-| Provider failures release reservation and return safe error | `test_provider_failure_releases_reservation` | Pass |
-| Ledger chain tampering is detected | `test_ledger_chain_detects_tampering` | Pass |
-| Audit chain tampering is detected and further append blocked | `test_audit_chain_detects_tampering` | Pass |
-| API keys are never persisted as plaintext | `test_api_key_is_not_persisted` | Pass |
-| Prompt text is neither persisted nor emitted in the captured HTTP log output | `test_prompt_not_persisted` | Pass |
-| Admin mutations and authentication attempts are audited | `test_admin_create_audited`; audit chain checks | Pass |
-| Provider URL rejects non-loopback and redirects | `test_remote_provider_endpoint_is_rejected`; `test_provider_redirect_is_not_followed` | Pass |
-| Local provider outage cannot fabricate a completion | `test_provider_failure_releases_reservation` | Pass |
-| Provenance and cost metadata returned for local requests | `test_local_chat_settles_provenance_and_usage` | Pass (fake provider; live Ollama unverified) |
-| Production mode refuses development bearer; no wildcard CORS | `test_production_mode_refuses_dev_bearer_server`; `test_no_wildcard_cors_headers` | Pass |
+| WebAuthn registration/login verifies signatures, challenge, RP and origin | `tests/security/test_webauthn_virtual_authenticator.py`; protocol-level CBOR/COSE virtual authenticator | Pass; browser E2E still required |
+| Owner login requires passkey first, then TOTP before session | `test_passkey_totp_stepup_and_replay_guards` | Pass |
+| TOTP RFC 6238 vectors | `test_rfc6238_sha1_vectors` | Pass |
+| TOTP code cannot replay | `test_totp_replay_rejected`; full login flow | Pass |
+| TOTP seed encrypted at rest and authenticated | `test_totp_secret_authenticated_encryption`; enrollment DB assertion | Pass |
+| Recovery is one-use, hashed, then forces re-enrollment | `test_recovery_code_is_single_use_and_forces_reenrollment` | Pass |
+| Step-up token is one-time, 90s, action/session-bound; replay, expiry, wrong-action/session fail | `test_passkey_totp_stepup_and_replay_guards` | Pass |
+| Destructive API key revoke requires real owner session and step-up; revoked key denied immediately | `test_key_revoke_requires_stepup_and_blocks_key_immediately` | Pass |
+| Dev bearer alone cannot perform destructive actions | Same key-revocation test | Pass |
+| Production refuses dev bearer; requires enrolled owner + master key | `test_production_mode_refuses_dev_bearer_server`; production-ready storage check | Pass (startup guard only) |
+| Owner setup requires one-time CLI bootstrap and loopback origin | owner bootstrap storage/CLI; `_auth_origin_ok`; origin test | Pass; browser ceremony E2E remains open |
+| Inference is loopback-only; no wildcard CORS | `test_default_bind_is_loopback`, `test_server_refuses_non_loopback_bind`, `test_no_wildcard_cors_headers` | Pass |
+| Tenant credentials scoped and hashed | `test_auth_and_tenant_scope`, `test_api_key_is_not_persisted` | Pass |
+| Parallel daily quota requests cannot exceed cap | `test_parallel_http_requests_cannot_exceed_daily_cap` (24 concurrent fake-provider HTTP calls) | Pass; fake provider only |
+| Ledger/audit chain tampering detected and appends blocked | `test_ledger_chain_detects_tampering`, `test_audit_chain_detects_tampering` | Pass |
+| Prompt body is not logged or persisted | `test_prompt_not_persisted` | Pass |
+| Provider endpoint/redirect SSRF controls | `test_remote_provider_endpoint_is_rejected`, `test_provider_redirect_is_not_followed` | Pass |
 
-## Not yet implemented (not production-safe)
+## Still required for M0 completion
 
-| Invariant | Required verification | Status |
+| Requirement | Evidence needed | Status |
 |---|---|---|
-| Passkey/WebAuthn + TOTP for the sole owner; recovery path | Enrollment, signature/origin/RP validation, TOTP replay defense, recovery and step-up integration tests | Blocked |
-| Fresh passkey step-up for destructive actions | Re-auth/nonce expiry/replay and destructive-route denial tests | Blocked |
-| API-key revocation; short-lived scoped tenant/admin capabilities | No revoke endpoint or capability-token implementation; destructive key changes must wait for passkey step-up | Not implemented |
-| External paid call has reservation and hard spend cap | No paid connectors in M0; M1/M3 gated tests required | Not applicable in M0 |
-| BYOK encryption, free global cap, wallet and owner/user cost separation | M3 tests required | Not applicable in M0 |
-| Cross-tenant cache/vector isolation and poison resistance | No cache/RAG in M0; M1/M2 tests required | Not applicable in M0 |
-| Kill switches, bounded concurrency, cancellation, idempotency | M2 implementation and abuse tests | Not implemented |
-| Encrypted-at-rest tenant isolation, externally anchored audit exports | Later security hardening | Not implemented |
+| Real browser virtual-authenticator E2E (Playwright) for enrollment, login, TOTP and step-up | `tests/security/test_owner_auth_playwright.py`; CI installs Chromium and enables `GATEWAY_E2E=1` | Configured; local run skipped because Chromium unavailable; CI check pending |
+| Live Ollama inference with response provenance, usage, audit, daily-cap denial and ledger validation | Smoke on target host/model; inspect logs for prompt redaction | Blocked: Ollama unavailable in build host |
+| Real owner enrollment and offline recovery-code storage confirmation | Owner performs locally after browser flow passes; never send codes in chat | Pending owner action |
+| Clean-checkout CI and dependency/secret scans | Required CI check must report green on PR | Workflow added; awaiting GitHub run |
+| Tenant-delete/master-secret-rotate/audit-disable/spend-cap-change destructive routes | Do not add without same step-up; absent today | Not implemented |
+| External audit anchoring, bounded concurrency, backup/restore | Later hardening, not claimed by hash-chain tests | Not implemented |

@@ -1,32 +1,34 @@
 # GATEWAY build state
 
-**Gate:** M0 — development slice only; gate remains OPEN.
+**Gate:** M0 — implementation in progress; gate remains OPEN.
 **Branch/PR:** `arena/9f209aff-ai`, PR #1 OPEN + DRAFT.
-**Freeze:** Do not start M1, enable paid providers, or mark M0 complete before real owner WebAuthn/passkey + TOTP + recovery + destructive-action step-up are implemented, tested, and merged.
+**Freeze:** Do not start M1, enable paid providers, merge, or mark M0 complete until all M0 controls, live Ollama, and CI evidence pass.
 
-## Review findings
-- The code binds to `127.0.0.1` by default and refuses non-loopback binds.
-- The former ambiguous owner bearer is now named `ADMIN_DEV_BEARER`, is documented development-only, and both `main()` and `create_server()` refuse `GATEWAY_MODE=production`.
-- Added `tests/security/` startup guards, no-CORS assertion, HTTP-level parallel low-cap test, and prompt-log capture. A concurrent test exposed the default HTTP accept backlog; it is now enlarged to absorb the test burst. This is not production concurrency governance.
-- No CORS wildcard or default owner password. No actual secrets found in tracked files; secret-pattern scan matches documentation, names, and synthetic test fixture strings only.
-- API keys are SHA-256 hashed and tenant-scoped but currently are **not revocable**; no revoke route is exposed before step-up exists.
-- Hash-chained ledger/audit checks are exercised, but are not externally anchored/non-repudiating.
+## Implemented in this M0 continuation
+- Localhost-only WebAuthn/passkey registration and passkey → TOTP login using py_webauthn. Registration challenge, expected RP/origin, UV, session expiry, pending-login lifetime and bounded TOTP attempts are enforced.
+- Server-generated TOTP secret encrypted with AES-GCM under operator-held `GATEWAY_MASTER_KEY`; one-time reveal plus enrollment token and valid-code confirmation; RFC 6238 TOTP with replay counter rejection.
+- High-entropy recovery code returned once, stored only as SHA-256; consume is one-time, revokes sessions/passkeys/challenges, and requires passkey/TOTP re-enrollment.
+- Fifteen-minute owner session; 90-second action-bound, session-bound, one-time WebAuthn step-up; action implemented for revoke-one and revoke-all tenant API keys.
+- Tenant keys now contain public key IDs, are SHA-256 hashed, revocable immediately, and audited. Dev bearer alone cannot invoke destructive routes.
+- Local-only CLI bootstrap for fresh databases and one-time upgrade bootstrap for eligible old dev DBs. Local owner UI is same-origin/no third-party scripts.
+- Production startup refuses `ADMIN_DEV_BEARER`; only an enrolled owner with a decryptable TOTP seed and master key may start in production mode. Server binds loopback only.
+- CI workflow added: pinned GitHub actions, `make install-test`, tests, Chromium install, compile, diff check, secret scan, and pip-audit.
 
-## Verified
-- `make test`: 22 passed from the current PR checkout.
-- `python3 -m compileall -q apps tests`: passed.
-- `git diff --check`: passed.
-- Quota HTTP concurrency test: 24 simultaneous fake-provider requests; admitted ledger token sum remained <= tenant daily cap, excess returned 429.
-- Production startup refusal and loopback binding tests pass.
-- Clean live Ollama verification **not run**: `ollama` is not installed and port 11434 is not listening. The fake provider is not accepted as live inference proof.
-- Working checkout is the active PR branch; no branch switch was made. PR is still draft; no merge.
+## Exact evidence from this checkout
+- `make test`: **36 pass, 1 browser E2E skipped locally** (Playwright installed; Chromium browser unavailable in this sandbox).
+- Protocol-level virtual authenticator test creates WebAuthn COSE/CBOR registration data and ECDSA-signed assertions; includes wrong-origin, passkey+TOTP login, recovery re-enrollment, step-up action/session/expiry/replay, and production-ready startup checks.
+- `python3 -m compileall -q apps tests scripts`: pass.
+- `git diff --check`: pass.
+- `python scripts/secret_scan.py`: pass (high-confidence patterns; synthetic tests only).
+- `.venv/bin/pip-audit -r apps/api/gateway/requirements.txt -r apps/api/gateway/requirements-test.txt`: no known vulnerabilities.
+- Parallel HTTP quota test: 24 fake-provider calls; usage ledger stayed within tenant cap; over-cap calls were denied. This is not Ollama evidence.
+- Production mode refuses dev bearer and refuses un-enrolled auth; it starts with test-enrolled auth and no dev bearer.
+- Live Ollama remains unverified: binary absent and port 11434 is unavailable. Fake provider tests are not accepted as proof.
+- GitHub CI has not yet reported a check for the new workflow. Branch protection is an owner action.
 
-## M0 blockers / next work
-1. Implement true localhost WebAuthn/passkey registration and login, TOTP enrollment/confirmation with encryption at rest and replay prevention, single-use hashed recovery, action-bound short-lived passkey step-up, and audit coverage.
-2. Add browser virtual-authenticator/E2E tests plus RFC TOTP vectors, recovery/step-up replay/expiry tests, encrypted secret-at-rest and redaction tests.
-3. Add owner-controlled API-key revocation only when destructive-action step-up is available.
-4. Run live Ollama on a target host with a model actually available there; verify provenance, usage, audit, cap, ledger and prompt nonlogging.
-5. Keep PR #1 draft until all of the above, clean-checkout tests, CI, and docs pass. Merge as M0 development slice only if appropriate; never label current state M0 complete.
-
-## Owner-only enrollment (later, never via chat secrets)
-The code/enrollment flow is not ready. Once it is, owner must use a real passkey, enroll TOTP, store recovery offline off-host, and locally test login/step-up/recovery. Do not send authentication secrets or codes in chat.
+## Remaining M0 blockers
+1. Run the Playwright Chromium virtual-authenticator E2E (CI workflow now does this); fix any failure and require a green GitHub check.
+2. Run Ollama against a real model on target hardware; verify returned model/provider, ledger, audit, usage, cap denial and prompt redaction.
+3. Owner performs actual local passkey/TOTP enrollment, stores recovery code offline/off-host, and tests recovery and step-up. Never send codes/secrets in chat.
+4. Tenant delete, master-secret rotation, audit disable, and spend-cap-change operations are not implemented. If added, each must consume a fresh action-bound passkey step-up. Audit export/anchoring and measured resource governance remain later security work.
+5. Keep PR #1 draft; no merge and no M1 until these checks and docs pass.

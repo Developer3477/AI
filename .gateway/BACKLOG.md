@@ -1,20 +1,22 @@
-# Ordered backlog — gate-frozen
+# Ordered backlog — M0 frozen
 
-**Do not start M1. PR #1 remains a draft M0 development slice. Do not enable paid providers or mark M0 complete until the owner-auth and live-inference acceptance checks below pass.**
+**Do not start M1. Do not enable paid providers. PR #1 stays OPEN + DRAFT. Do not call M0 complete or merge before required live/browser/owner evidence is green.**
 
-## M0 blockers — ordered
-- [ ] Implement localhost-only WebAuthn/passkey registration and login; accept only configured localhost origin/RP; bootstrap is local-only and one-time.
-- [ ] Implement TOTP enrollment: server-generated secret, encrypted at rest using an owner-held master key, reveal once, confirmation required, replay prevented.
-- [ ] Implement single-use high-entropy recovery code: reveal once, hash at rest, consume atomically, audit use.
-- [ ] Implement short-lived, action-bound passkey step-up tokens for destructive operations; consume atomically; reject replay/expiry; keep four-eyes disabled.
-- [ ] Replace development bearer for real owner sessions; ensure `GATEWAY_MODE=production` refuses any dev-only authentication path.
-- [ ] Audit logins, enrollment, TOTP/recovery use, step-up, key changes, quota changes, and destructive actions; fail closed on audit errors.
-- [ ] Tests: virtual-authenticator/browser E2E, TOTP RFC vectors/replay, expired and replayed step-up, recovery single-use, encryption-at-rest, redaction, production refusal, chain tamper.
-- [ ] Add safe, step-up-protected API-key revocation; currently keys are hashed and tenant-scoped but not revocable.
-- [ ] Verify live Ollama on target hardware. The current environment has no Ollama binary/server; fakes are not live-inference evidence.
-- [ ] From clean checkout: `make test`, compile check, `git diff --check`, CI green; inspect threat model, invariant matrix, ADRs, runbook, API docs for accuracy.
-- [ ] Owner locally enrolls passkey + TOTP and confirms recovery code is stored offline/off-host; never send secrets in chat.
-- [ ] Keep PR #1 draft until all checks pass; then merge only as “M0.0 development slice” unless every M0 acceptance item truly passes.
+## M0 remaining acceptance tasks
+- [x] WebAuthn/passkey registration/login bound to localhost origin, challenge, RP ID and user verification.
+- [x] TOTP server seed, encrypted-at-rest AES-GCM with operator master key, enrollment token, confirmation, replay protection and RFC vectors.
+- [x] Single-use high-entropy recovery code, SHA-256 hash at rest, recovery audit, session/passkey invalidation, mandatory re-enrollment.
+- [x] Fifteen-minute owner sessions and fresh 90-second one-time action/session-bound passkey step-up.
+- [x] Individual/revoke-all API-key operations with public IDs, hashed secrets, immediate enforcement and audit; dev bearer cannot authorize destructive changes.
+- [x] Refuse production when dev bearer is set; allow production only with enrolled owner and usable master key.
+- [x] Local-only owner UI, CLI bootstrap, localhost Origin/Host and peer checks; no default password/no remote bootstrap.
+- [x] Add pinned runtime/test dependency manifests, CI workflow, compile, whitespace, secret and dependency-audit steps, and Playwright virtual-authenticator E2E job.
+- [x] Add cryptographic protocol-level virtual authenticator and extensive TOTP/recovery/step-up/key-revocation tests.
+- [ ] Run actual Playwright Chromium E2E in CI and require a green check; local browser test was skipped because Chromium is unavailable here.
+- [ ] Live Ollama smoke on target hardware. Verify real local response, provenance, usage, ledger/audit, cap denial and prompt nonlogging. Fakes do not satisfy this.
+- [ ] Owner locally enrolls real passkey + TOTP, stores recovery code offline/off-host, and tests login/recovery/step-up. Never send secrets or codes in chat.
+- [ ] Implement destructive endpoints for tenant delete, master-secret rotation, audit disable (prefer permanent prohibition), and spend-cap changes only if needed; every available mutation requires matching step-up. None exists today.
+- [ ] Resolve any CI/test/doc findings; keep PR draft until all required evidence passes.
 
-## M1 — explicitly blocked
-- Do not implement cache, multi-provider routing, paid provider adapters, or any M1 feature until M0 is completed and merged.
+## M1 — blocked
+No exact cache, multi-provider routing, paid-provider adapters, or other M1 work until M0 is verified and merged.

@@ -1,1 +1,10 @@
-# M0 intentionally uses only Python 3.11 standard-library modules.
+# Exact runtime dependency pins for WebAuthn; keep transitive dependencies explicit.
+webauthn==3.0.1
+cbor2==6.3.0
+cffi==2.1.1
+cryptography==51.0.1
+pyasn1==0.6.5
+pyasn1-modules==0.4.2
+pycparser==3.12
+pyOpenSSL==26.5.1
+typing_extensions==4.16.0

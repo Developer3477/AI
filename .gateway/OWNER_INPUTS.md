@@ -1,9 +1,12 @@
 # Owner inputs
 
-No owner-provided facts or secrets have been requested or recorded yet.
+No auth secret or code has been requested in chat.
 
-## Pending only when the owner-auth gate is ready
-- Owner identity binding and enrollment of a passkey/hardware security key plus TOTP.
-- Confirmation that the recovery code is stored offline.
+## Required for M0 verification after CI/browser flow is green
+- Owner personally opens the loopback UI and registers a real passkey/hardware key and TOTP authenticator.
+- Owner stores the one-time recovery code offline, off the gateway host, and confirms only that it is stored (never provide the code).
+- Owner tests passkey + TOTP login, step-up, and recovery locally.
+- Provide a target host with Ollama/model installed or run the documented live smoke there and report redacted evidence (do not include prompts or credentials).
 
-Secrets must never be entered in chat. Credentials, when needed by a later implementation, belong in the named runtime secret store/environment variable and are referenced by name only.
+## Safe locations
+Bootstrap/API credentials and `GATEWAY_MASTER_KEY` belong in an owner-controlled local secret store. Passkey private material stays in the platform authenticator/security key. TOTP code and recovery code stay with the owner's authenticator/offline record. Nothing secret should be pasted into chat or committed.

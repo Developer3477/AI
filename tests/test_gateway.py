@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 import io
+from datetime import datetime, timedelta, timezone
 from contextlib import redirect_stdout
 from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError
@@ -15,7 +16,7 @@ from unittest.mock import patch
 from apps.api.gateway.provider import Completion, ProviderError
 from apps.api.gateway.server import create_server, GatewayHandler
 import apps.api.gateway.server as gateway_server
-from apps.api.gateway.storage import Storage
+from apps.api.gateway.storage import Storage, digest
 
 
 class FakeProvider:
@@ -36,7 +37,7 @@ class GatewayTests(unittest.TestCase):
         self.keys = self.store.bootstrap(free_limit=100)
         self.owner_key = self.keys[0]["api_key"]
         self.free = self.keys[1]
-        self.owner_token = "owner-test-secret"
+        self.owner_token = "local-test-only-token"
         self.patcher = patch.object(gateway_server, "ADMIN_DEV_BEARER", self.owner_token)
         self.patcher.start()
         self.server = create_server("127.0.0.1", 0, self.store, FakeProvider())
@@ -51,9 +52,9 @@ class GatewayTests(unittest.TestCase):
         self.patcher.stop()
         self.temp.cleanup()
 
-    def request(self, path, *, key=None, body=None, method=None):
+    def request(self, path, *, key=None, body=None, method=None, extra_headers=None):
         data = None if body is None else json.dumps(body).encode()
-        headers = {}
+        headers = dict(extra_headers or {})
         if key:
             headers["Authorization"] = "Bearer " + key
         if data is not None:
@@ -79,6 +80,18 @@ class GatewayTests(unittest.TestCase):
         status, _, result = self.request("/v1/usage", key=self.free["api_key"])
         self.assertEqual(result["tenant_id"], self.free["tenant_id"])
 
+    def test_owner_enrollment_options_are_origin_bound(self):
+        port = self.server.server_port
+        url_origin = f"http://localhost:{port}"
+        payload = {"bootstrap_code": self.keys[2]["bootstrap_code"], "owner_name": "Owner Test"}
+        status, _, result = self.request("/admin/api/auth/register/options", body=payload, method="POST",
+                                         extra_headers={"Origin": "http://attacker.example", "Host": f"localhost:{port}"})
+        self.assertEqual(status, 403)
+        status, _, result = self.request("/admin/api/auth/register/options", body=payload, method="POST",
+                                         extra_headers={"Origin": url_origin, "Host": f"localhost:{port}"})
+        self.assertEqual(status, 200, result)
+        self.assertIn("challenge", result["options"])
+
     def test_admin_requires_owner_secret(self):
         status, _, _ = self.request("/admin/api/tenants", key=self.free["api_key"])
         self.assertEqual(status, 401)
@@ -95,6 +108,50 @@ class GatewayTests(unittest.TestCase):
         with self.store.connect() as db:
             rows = db.execute("SELECT action FROM audit").fetchall()
             self.assertIn("tenant.create", [r[0] for r in rows])
+
+    def test_key_revoke_requires_stepup_and_blocks_key_immediately(self):
+        key_id = self.free["key_id"]
+        path = f"/admin/api/keys/{key_id}/revoke"
+        status, _, _ = self.request(path, key=self.owner_token, body={}, method="POST")
+        self.assertEqual(status, 403, "dev bearer alone cannot perform destructive admin action")
+        session = "owner-session-for-test"
+        stepup = "step-up-for-test"
+        now = datetime.now(timezone.utc)
+        with self.store.connect() as db:
+            db.execute("INSERT INTO owner_sessions(session_hash,created_at,expires_at) VALUES(?,?,?)",
+                       (digest(session), now.isoformat(), (now + timedelta(minutes=10)).isoformat()))
+            db.execute("INSERT INTO step_up_tokens(token_hash,session_hash,action,created_at,expires_at) VALUES(?,?,?,?,?)",
+                       (digest(stepup), digest(session), "key.revoke", now.isoformat(), (now + timedelta(seconds=60)).isoformat()))
+        status, _, result = self.request(path, key=session, body={}, method="POST",
+                                         extra_headers={"X-Owner-Step-Up": stepup})
+        self.assertEqual(status, 200, result)
+        self.assertIsNone(self.store.authenticate(self.free["api_key"]))
+        status, _, _ = self.request("/v1/models", key=self.free["api_key"])
+        self.assertEqual(status, 401)
+        with self.store.connect() as db:
+            actions = [row[0] for row in db.execute("SELECT action FROM audit")]
+        self.assertIn("key.revoke", actions)
+
+    def test_revoke_all_requires_fresh_stepup_and_disables_every_key(self):
+        session, stepup = "session-all-test", "stepup-all-test"
+        now = datetime.now(timezone.utc)
+        with self.store.connect() as db:
+            db.execute("INSERT INTO owner_sessions(session_hash,created_at,expires_at) VALUES(?,?,?)",
+                       (digest(session), now.isoformat(), (now + timedelta(minutes=10)).isoformat()))
+            db.execute("INSERT INTO step_up_tokens(token_hash,session_hash,action,created_at,expires_at) VALUES(?,?,?,?,?)",
+                       (digest(stepup), digest(session), "key.revoke_all", now.isoformat(), (now + timedelta(seconds=60)).isoformat()))
+        status, _, denied = self.request("/admin/api/keys/revoke-all", key=session, body={}, method="POST")
+        self.assertEqual(status, 403)
+        self.assertEqual(denied["error"]["code"], "step_up_denied")
+        status, _, result = self.request("/admin/api/keys/revoke-all", key=session, body={}, method="POST",
+                                         extra_headers={"X-Owner-Step-Up": stepup})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["revoked"], 2)
+        self.assertIsNone(self.store.authenticate(self.owner_key))
+        self.assertIsNone(self.store.authenticate(self.free["api_key"]))
+        with self.store.connect() as db:
+            actions = [row[0] for row in db.execute("SELECT action FROM audit")]
+        self.assertIn("key.revoke_all", actions)
 
     def test_admin_rejects_remote_peer(self):
         handler = object.__new__(GatewayHandler)

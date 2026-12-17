@@ -69,6 +69,37 @@ class Storage:
                     actor TEXT NOT NULL, action TEXT NOT NULL, detail_json TEXT NOT NULL,
                     created_at TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS owner_auth_state (
+                    id TEXT PRIMARY KEY CHECK(id='root'), owner_name TEXT NOT NULL,
+                    bootstrap_hash TEXT, setup_state TEXT NOT NULL, totp_secret_enc TEXT,
+                    totp_last_counter INTEGER NOT NULL DEFAULT -1,
+                    totp_pending_hash TEXT, totp_pending_expires_at TEXT,
+                    recovery_ticket_hash TEXT, recovery_ticket_expires_at TEXT, created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS webauthn_credentials (
+                    credential_id TEXT PRIMARY KEY, public_key BLOB NOT NULL,
+                    sign_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS auth_challenges (
+                    id TEXT PRIMARY KEY, challenge TEXT NOT NULL, purpose TEXT NOT NULL,
+                    owner_name TEXT, session_hash TEXT, action TEXT,
+                    created_at TEXT NOT NULL, expires_at TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS owner_sessions (
+                    session_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+                    revoked INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS pending_logins (
+                    token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS recovery_codes (
+                    code_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, used_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS step_up_tokens (
+                    token_hash TEXT PRIMARY KEY, session_hash TEXT NOT NULL, action TEXT NOT NULL,
+                    created_at TEXT NOT NULL, expires_at TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0
+                );
                 CREATE INDEX IF NOT EXISTS idx_keys_hash ON api_keys(key_hash);
                 CREATE INDEX IF NOT EXISTS idx_ledger_tenant_time ON ledger(tenant_id, created_at);
                 CREATE INDEX IF NOT EXISTS idx_reservations_tenant_state ON reservations(tenant_id, state, created_at);
@@ -78,6 +109,10 @@ class Storage:
                 # Existing development DBs receive a short forward-only migration.
                 db.execute("ALTER TABLE reservations ADD COLUMN expires_at TEXT NOT NULL DEFAULT ''")
                 db.execute("UPDATE reservations SET expires_at=created_at WHERE expires_at=''")
+            owner_columns = {row["name"] for row in db.execute("PRAGMA table_info(owner_auth_state)")}
+            for column, declaration in (("totp_pending_hash", "TEXT"), ("totp_pending_expires_at", "TEXT")):
+                if column not in owner_columns:
+                    db.execute(f"ALTER TABLE owner_auth_state ADD COLUMN {column} {declaration}")
         try:
             os.chmod(path=self.path, mode=0o600)
         except OSError:
@@ -92,13 +127,20 @@ class Storage:
             if db.execute("SELECT COUNT(*) FROM tenants WHERE tier='OWNER'").fetchone()[0]:
                 raise ValueError("owner already bootstrapped")
             for name, tier, limit in ((owner_name, "OWNER", None), (free_name, "FREE", free_limit)):
-                tid, raw = "ten_" + uuid.uuid4().hex, "gw_" + secrets.token_urlsafe(32)
+                tid = "ten_" + uuid.uuid4().hex
+                key_id = "key_" + uuid.uuid4().hex
+                raw = f"gw_{key_id}.{secrets.token_urlsafe(32)}"
                 db.execute("INSERT INTO tenants(id,name,tier,daily_token_limit,created_at) VALUES(?,?,?,?,?)",
                            (tid, name, tier, limit, utc_now()))
                 db.execute("INSERT INTO api_keys(id,tenant_id,key_hash,created_at) VALUES(?,?,?,?)",
-                           ("key_" + uuid.uuid4().hex, tid, digest(raw), utc_now()))
-                issued.append({"tenant_id": tid, "name": name, "tier": tier, "api_key": raw})
+                           (key_id, tid, digest(raw), utc_now()))
+                issued.append({"tenant_id": tid, "name": name, "tier": tier, "key_id": key_id, "api_key": raw})
                 self._audit(db, "bootstrap", "tenant.bootstrap", {"tenant_id": tid, "tier": tier})
+            bootstrap_code = secrets.token_urlsafe(32)
+            db.execute("INSERT INTO owner_auth_state(id,owner_name,bootstrap_hash,setup_state,created_at) VALUES('root',?,?,?,?)",
+                       (owner_name, digest(bootstrap_code), "unconfigured", utc_now()))
+            self._audit(db, "bootstrap", "owner.auth.bootstrap", {"state": "unconfigured"})
+            issued.append({"type": "owner_bootstrap", "bootstrap_code": bootstrap_code})
             db.commit()
             return issued
         except Exception:
@@ -106,6 +148,21 @@ class Storage:
             raise
         finally:
             db.close()
+
+    def issue_owner_bootstrap(self, owner_name: str = "Owner") -> str:
+        """Offline/local operator action for upgrading a pre-auth dev database once."""
+        code = secrets.token_urlsafe(32)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT COUNT(*) FROM tenants WHERE tier='OWNER' AND active=1").fetchone()[0] != 1:
+                raise ValueError("exactly one active OWNER tenant is required")
+            if db.execute("SELECT 1 FROM owner_auth_state WHERE id='root'").fetchone():
+                raise ValueError("owner authentication bootstrap already issued")
+            db.execute("INSERT INTO owner_auth_state(id,owner_name,bootstrap_hash,setup_state,created_at) VALUES('root',?,?,?,?)",
+                       (owner_name, digest(code), "unconfigured", utc_now()))
+            self._audit(db, "local-cli", "owner.auth.bootstrap", {"state": "unconfigured"})
+            db.commit()
+        return code
 
     @staticmethod
     def _chain_is_valid(db: sqlite3.Connection, table: str) -> bool:
@@ -147,21 +204,53 @@ class Storage:
 
     def authenticate(self, raw_key: str) -> dict[str, Any] | None:
         key_hash = digest(raw_key)
+        key_id = None
+        if raw_key.startswith("gw_key_") and "." in raw_key:
+            key_id = raw_key[3:].split(".", 1)[0]
         with self.connect() as db:
-            row = db.execute("""SELECT t.id,t.name,t.tier,t.daily_token_limit FROM api_keys k
-                JOIN tenants t ON t.id=k.tenant_id WHERE k.key_hash=? AND k.revoked=0 AND t.active=1""",
-                             (key_hash,)).fetchone()
+            if key_id:
+                row = db.execute("""SELECT t.id,t.name,t.tier,t.daily_token_limit FROM api_keys k
+                    JOIN tenants t ON t.id=k.tenant_id WHERE k.id=? AND k.key_hash=? AND k.revoked=0 AND t.active=1""",
+                                 (key_id, key_hash)).fetchone()
+            else:
+                # Backward-compatible verification for keys created by the early dev slice.
+                row = db.execute("""SELECT t.id,t.name,t.tier,t.daily_token_limit FROM api_keys k
+                    JOIN tenants t ON t.id=k.tenant_id WHERE k.key_hash=? AND k.revoked=0 AND t.active=1""",
+                                 (key_hash,)).fetchone()
             return dict(row) if row else None
 
+    def revoke_key(self, key_id: str, actor: str = "owner") -> bool:
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT tenant_id,revoked FROM api_keys WHERE id=?", (key_id,)).fetchone()
+            if not row or row["revoked"]:
+                db.rollback()
+                return False
+            db.execute("UPDATE api_keys SET revoked=1 WHERE id=?", (key_id,))
+            self._audit(db, actor, "key.revoke", {"key_id": key_id, "tenant_id": row["tenant_id"]})
+            db.commit()
+            return True
+
+    def revoke_all_keys(self, actor: str = "owner") -> int:
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute("SELECT id,tenant_id FROM api_keys WHERE revoked=0 ORDER BY id").fetchall()
+            db.execute("UPDATE api_keys SET revoked=1 WHERE revoked=0")
+            self._audit(db, actor, "key.revoke_all", {"count": len(rows)})
+            db.commit()
+            return len(rows)
+
     def create_tenant(self, name: str, daily_limit: int, tier: str = "FREE") -> dict[str, str]:
-        tid, raw = "ten_" + uuid.uuid4().hex, "gw_" + secrets.token_urlsafe(32)
+        tid = "ten_" + uuid.uuid4().hex
+        key_id = "key_" + uuid.uuid4().hex
+        raw = f"gw_{key_id}.{secrets.token_urlsafe(32)}"
         db = self.connect()
         try:
             db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT INTO tenants(id,name,tier,daily_token_limit,created_at) VALUES(?,?,?,?,?)",
                        (tid, name, tier, daily_limit, utc_now()))
             db.execute("INSERT INTO api_keys(id,tenant_id,key_hash,created_at) VALUES(?,?,?,?)",
-                       ("key_" + uuid.uuid4().hex, tid, digest(raw), utc_now()))
+                       (key_id, tid, digest(raw), utc_now()))
             self._audit(db, "owner", "tenant.create", {"tenant_id": tid, "tier": tier, "daily_token_limit": daily_limit})
             db.commit()
         except Exception:
@@ -169,7 +258,7 @@ class Storage:
             raise
         finally:
             db.close()
-        return {"tenant_id": tid, "name": name, "tier": tier, "daily_token_limit": daily_limit, "api_key": raw}
+        return {"tenant_id": tid, "name": name, "tier": tier, "daily_token_limit": daily_limit, "key_id": key_id, "api_key": raw}
 
     def tenants(self) -> list[dict[str, Any]]:
         with self.connect() as db:
