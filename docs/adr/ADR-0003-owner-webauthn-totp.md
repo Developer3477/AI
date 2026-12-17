@@ -14,5 +14,5 @@ Owner sessions are 15 minutes. Destructive passkey step-up challenges bind one a
 
 ## Consequences and gaps
 - No password-only path is introduced. Bootstrap and recovery credentials are single-use and local-origin only.
-- The browser UI is local and has no third-party script or network dependency. Current tests use a protocol-level virtual authenticator that generates valid COSE/CBOR attestation and signs real WebAuthn assertions. A Playwright browser virtual-authenticator job is still required before declaring the M0 gate complete.
+- The browser UI is local and has no third-party script or network dependency. Current tests use a protocol-level virtual authenticator that generates valid COSE/CBOR attestation and signs real WebAuthn assertions. The dedicated Playwright browser virtual-authenticator job passed in required CI run `50119575391`; this closes the CI browser-test item, but does not by itself complete the M0 gate.
 - Master-key backup/rotation, WebAuthn multi-device recovery policy, API session revocation, and owner-enrollment audit review remain operational hardening tasks. Never use a development bearer in production.

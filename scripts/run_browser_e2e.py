@@ -55,7 +55,11 @@ def main() -> int:
     if result.failures or result.errors:
         print(f"FAIL: browser E2E did not pass: {EXPECTED}", file=sys.stderr)
         return 1
-    print(f"PASS: {EXPECTED} (1 collected, 1 run, 0 skipped)", flush=True)
+    pass_line = f"PASS: {EXPECTED} (1 collected, 1 run, 0 skipped)"
+    print(pass_line, flush=True)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # Surface the exact proof as a GitHub check annotation, which is retrievable via API.
+        print(f"::notice title=Playwright browser E2E::{pass_line}", flush=True)
     return 0
 
 

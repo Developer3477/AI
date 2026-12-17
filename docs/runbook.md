@@ -19,7 +19,7 @@ Open `http://localhost:8080/admin` (not a remote host) and enter the one-time co
 
 Owner login is passkey assertion followed by TOTP. The session token is held in the current browser tab and expires after 15 minutes. A destructive key revoke/revoke-all operation requires a fresh passkey assertion bound to that action and session; its single-use step-up token expires in 90 seconds. Dev bearer auth cannot invoke destructive routes.
 
-`GATEWAY_MODE=production` refuses `ADMIN_DEV_BEARER` and starts only if WebAuthn/TOTP is enrolled and the master key decrypts the stored TOTP seed. Keep the service loopback-only. The production guard and auth flow are not a go-live approval; live Ollama and browser E2E evidence remain required.
+`GATEWAY_MODE=production` refuses `ADMIN_DEV_BEARER` and starts only if WebAuthn/TOTP is enrolled and the master key decrypts the stored TOTP seed. Keep the service loopback-only. The production guard and auth flow are not a go-live approval; explicit browser E2E passed in required CI run `50119575391` (job `test`), while live Ollama evidence remains required.
 
 ## Inference and tests
 - Ollama is configured only through `GATEWAY_OLLAMA_URL`, which must be HTTP loopback; redirects are refused.
@@ -105,4 +105,4 @@ Individual and all tenant API keys can be revoked from the owner UI/API only wit
 Stop the process, preserve a copy of the database, verify audit/ledger chains, and investigate host/provider logs without collecting prompts. Do not disable audit. If the owner recovery flow is used, all old sessions and passkeys are revoked. If a chain mismatch occurs, fail closed and do not continue writes.
 
 ## Limitations
-Live Ollama has not yet been verified on target hardware. Until the explicit CI step runs and logs a pass for the Playwright test, browser E2E status is NOT RUN; Chromium installation or unittest discovery alone is not evidence. No paid providers, streaming, wallet billing, USB image, audit export/signing, or multi-node mode. Audit disable/pause is deliberately prohibited. Do not treat this M0 development slice as production approved.
+Live Ollama has not yet been verified on target hardware. The explicit CI browser E2E step passed in run `50119575391` (job `test`). The raw log archive was unavailable through the GitHub log API (EOF), so do not claim independent observation of the runner's exact pass line. Chromium installation or unittest discovery alone is not evidence. No paid providers, streaming, wallet billing, USB image, audit export/signing, or multi-node mode. Audit disable/pause is deliberately prohibited. Do not treat this M0 development slice as production approved.
