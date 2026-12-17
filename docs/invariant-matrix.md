@@ -5,7 +5,7 @@
 | Invariant | Test / evidence | Status |
 |---|---|---|
 | WebAuthn registration/login verifies signatures, challenge, RP and origin | `tests/security/test_webauthn_virtual_authenticator.py`; protocol-level CBOR/COSE virtual authenticator | Pass |
-| Browser real-UI passkey/TOTP/step-up uses virtual authenticator | `tests/security/test_owner_auth_playwright.py`; CI run `50086810227` installed Chromium, ran with `GATEWAY_E2E=1` | Pass on commit `b9ecfea`; re-run after pending edits |
+| Browser real-UI passkey/TOTP/step-up uses virtual authenticator | `tests/security/test_owner_auth_playwright.py`; current CI run `50089683784` installed Chromium and ran tests with `GATEWAY_E2E=1` | Pass on current commit `7244b80` |
 | Owner login requires passkey first, then TOTP before session | `test_passkey_totp_stepup_and_replay_guards` | Pass |
 | TOTP RFC 6238 vectors, no replay | `test_rfc6238_sha1_vectors`, `test_totp_replay_rejected` | Pass |
 | TOTP seed encrypted at rest, authenticated, and rewrapped on master rotation | crypto tests and `test_master_secret_rotation_rewraps_totp_and_rejects_old_key` | Pass |
@@ -32,6 +32,6 @@
 |---|---|---|
 | Live Ollama inference, response provenance, usage, audit, daily-cap denial, ledger validation, prompt redaction | Smoke against real local model on target host | Blocked: not available in build sandbox |
 | Real owner passkey + TOTP enrollment and offline recovery storage | Owner performs locally; tests login, recovery, and destructive step-up; never send secrets in chat | Pending owner action |
-| New current-head CI after tenant deletion, key rotation, spend-cap, and audit-policy changes | GitHub Actions required check on pushed head | Prior run passed on `b9ecfea`; current edits need pushed-head run |
+| New current-head CI after tenant deletion, key rotation, spend-cap, and audit-policy changes | GitHub Actions required check on pushed head | Pass: `test` on `7244b80`, run `50089683784` |
 | Master key after rotation | Update external secret manager before service restart; perform controlled restart/readiness check | Rotation code test passes; operator deployment evidence pending |
 | External audit anchoring, bounded concurrency, backup/restore | Later hardening; hash-chain tests do not claim these controls | Not implemented |
