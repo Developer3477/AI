@@ -309,15 +309,12 @@ def run_checks() -> tuple[dict[str, tuple[bool, str]], bool]:
             else "inference unavailable or prompt sentinel found in logs/database",
         )
 
-        try:
-            rotation_ok = _rotation_test_passes()
-        except Exception:
-            rotation_ok = False
-        results["disposable master-key rotation"] = (
-            rotation_ok,
-            "new key ready; old key rejected; virtual passkey/TOTP restart test passed" if rotation_ok
-            else "disposable rotation/restart test failed",
-        )
+    except BaseException:
+        # Preserve completed checks, but continue to the independent disposable
+        # rotation test after service cleanup. Diagnostics stay suppressed.
+        for name in CHECKS:
+            if results[name] == (False, "check did not complete"):
+                results[name] = (False, "verification step aborted; diagnostics redacted")
     finally:
         if server is not None:
             try:
@@ -334,6 +331,15 @@ def run_checks() -> tuple[dict[str, tuple[bool, str]], bool]:
         import shutil
         shutil.rmtree(test_root, ignore_errors=True)
 
+    try:
+        rotation_ok = _rotation_test_passes()
+    except Exception:
+        rotation_ok = False
+    results["disposable master-key rotation"] = (
+        rotation_ok,
+        "new key ready; old key rejected; virtual passkey/TOTP restart test passed" if rotation_ok
+        else "disposable rotation/restart test failed",
+    )
     return results, all(passed for passed, _ in results.values())
 
 
