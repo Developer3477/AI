@@ -98,6 +98,7 @@ def run_checks() -> tuple[dict[str, tuple[bool, str]], bool]:
     original_env = {key: os.environ.get(key) for key in (
         "GATEWAY_DB", "GATEWAY_MODE", "ADMIN_DEV_BEARER", "GATEWAY_MASTER_KEY",
         "GATEWAY_HOST", "GATEWAY_PORT", "GATEWAY_OLLAMA_URL", "GATEWAY_OLLAMA_MODEL",
+        "GATEWAY_MAX_REQUEST_BYTES", "GATEWAY_MAX_OUTPUT_TOKENS",
     )}
     test_root = Path(tempfile.mkdtemp(prefix="gateway-m0-verify-")).resolve()
     db_path = test_root / "disposable.sqlite3"
@@ -121,6 +122,8 @@ def run_checks() -> tuple[dict[str, tuple[bool, str]], bool]:
             "GATEWAY_PORT": "0",
             "GATEWAY_OLLAMA_URL": ollama_url,
             "GATEWAY_OLLAMA_MODEL": model,
+            "GATEWAY_MAX_REQUEST_BYTES": "1048576",
+            "GATEWAY_MAX_OUTPUT_TOKENS": "64",
         })
 
         from apps.api.gateway.provider import OllamaProvider
