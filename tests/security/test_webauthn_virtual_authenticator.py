@@ -66,7 +66,7 @@ class WebAuthnFlowTests(unittest.TestCase):
         self.store = Storage(os.path.join(self.temp.name, "gateway.sqlite3"))
         self.bootstrap = self.store.bootstrap(free_limit=1000)[2]["bootstrap_code"]
         self.now = [1_700_000_010]
-        self.master = b64(b"M" * 32)
+        self.master = b64(os.urandom(32))
         self.auth = OwnerAuthenticator(self.store, origin="http://localhost:8080", master_key=self.master,
                                        clock=lambda: self.now[0])
         self.virtual = VirtualAuthenticator()
@@ -150,7 +150,7 @@ class WebAuthnFlowTests(unittest.TestCase):
         secret, _ = self.enroll()
         with self.store.connect() as db:
             encrypted_before = db.execute("SELECT totp_secret_enc FROM owner_auth_state WHERE id='root'").fetchone()[0]
-        new_master = b64(b"R" * 32)
+        new_master = b64(os.urandom(32))
         self.auth.rotate_master_key(new_master)
         with self.store.connect() as db:
             encrypted_after = db.execute("SELECT totp_secret_enc FROM owner_auth_state WHERE id='root'").fetchone()[0]
@@ -166,7 +166,8 @@ auth = OwnerAuthenticator(Storage(sys.argv[1]), master_key=os.environ['GATEWAY_M
 print('READY' if auth.production_ready() else 'NOT_READY')
 """
         def check_subprocess(master_key):
-            environment = os.environ.copy()
+            inherited = os.environ
+            environment = {key: inherited[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "TMP", "TEMP", "HOME", "PYTHONPATH") if key in inherited}
             environment["GATEWAY_MASTER_KEY"] = master_key
             return subprocess.run([sys.executable, "-c", readiness_check, self.store.path],
                                   env=environment, capture_output=True, text=True, timeout=10)

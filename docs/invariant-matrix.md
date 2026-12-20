@@ -26,11 +26,17 @@
 | Prompt body / submitted master key are not logged or persisted | `test_prompt_not_persisted`, `test_master_rotation_route_requires_matching_stepup` (asserts key absent from logs/audit details), `test_api_key_is_not_persisted`, secret scan | Pass |
 | Provider endpoint/redirect SSRF controls | provider endpoint/redirect tests | Pass |
 
+## Owner-reported evidence (not independently verified)
+
+| Report | Scope boundary | Status |
+|---|---|---|
+| “Owner reports admin access checked; exact scope and remaining owner-only checks must be listed.” | Exact routes, factors, environment, and actions checked have not been specified. This report does not prove passkey/TOTP enrollment or login, action-bound step-up, recovery, or offline/off-host recovery-code storage. | Owner-reported only; clarify scope and complete the listed owner-only checks. |
+
 ## Still required for M0 completion
 
 | Requirement | Evidence needed | Status |
 |---|---|---|
-| Live Ollama inference, response provenance, usage, audit, daily-cap denial, ledger validation, prompt redaction | Smoke against real local model on target host | Pending owner; not available in build sandbox |
+| Live Ollama inference, response provenance, usage, audit, daily-cap denial, ledger validation, prompt redaction | `.venv/bin/python scripts/verify_m0_automatable.py` on target host using its real local model and a disposable DB | Pending target-host run. Synthetic local harness passed all verifier branches, but is not live inference evidence; sandbox has no Ollama service. |
 | Real owner passkey + TOTP enrollment and offline recovery storage | Owner performs locally; tests login, recovery, and destructive step-up; never send secrets in chat | Pending owner |
 | Explicit Playwright E2E within required GitHub Actions `test` check | Dedicated step runs exact path and fails if skipped or uncollected | Pass: run `50119575391`, check `test`; raw log archive unavailable to API client, runner guard and successful step establish no skip |
 | Master key after rotation | Update external secret manager before service restart; perform controlled restart/readiness check | Disposable instance test passes; installed-service procedure pending owner |

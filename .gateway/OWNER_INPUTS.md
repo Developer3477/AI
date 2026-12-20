@@ -3,6 +3,7 @@
 No auth secret or code has been requested in chat.
 
 ## Required for M0 verification after CI/browser flow is green
+- Owner reports admin access checked; exact scope is unspecified. This does not establish passkey/TOTP enrollment or login, action-bound step-up, recovery, or offline recovery-code storage; clarify only the scope, never provide secrets.
 - Owner personally opens the loopback UI and registers a real passkey/hardware key and TOTP authenticator.
 - Owner stores the one-time recovery code offline, off the gateway host, and confirms only that it is stored (never provide the code).
 - Owner tests passkey + TOTP login, step-up, and recovery locally.

@@ -12,8 +12,9 @@
 - [x] Audit disable/pause deliberately prohibited, including matching step-up; attempts audited.
 - [x] Security tests for each implemented operation, its action binding, owner-tenant protection, history preservation, invalid cap, and cryptographic key rotation.
 - [x] **Explicit browser E2E passed with exact proof** in required CI `test` on run [50124905898](https://github.com/Developer3477/AI/actions/runs/50124905898), head `7cf491648656ffa341ee95df4bcc06ab0198a2da`; Chromium/system dependencies and `Run explicit Playwright browser E2E (no skips allowed)` succeeded. The GitHub check annotation was retrieved and reads: `PASS: tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke (1 collected, 1 run, 0 skipped)`. Raw log archive endpoint returned EOF, but exact proof is available as the check annotation.
-- [ ] Owner personally tests a real local passkey/TOTP enrollment and login, step-up, recovery; recovery code stored offline/off-host. Never send secrets or codes in chat.
-- [ ] Live Ollama smoke on target hardware and real installed model. Verify local response/provenance, usage, audit and ledger, cap denial, and prompt nonlogging. Fakes do not satisfy this.
+- [ ] Owner-reported evidence: “Owner reports admin access checked; exact scope and remaining owner-only checks must be listed.” Scope is currently unspecified. Do not count it as passkey/TOTP enrollment or login, action-bound step-up, recovery, or offline recovery-code storage.
+- [ ] Owner supplies exact scope for the reported admin-access check and personally tests real local passkey/TOTP enrollment and login, action step-up, recovery, and offline/off-host recovery-code storage. Never send secrets or codes in chat.
+- [ ] Owner runs `.venv/bin/python scripts/verify_m0_automatable.py` on target hardware with the real installed Ollama model. It verifies live response/provenance, usage, audit/ledger, cap denial, prompt nonlogging, and disposable-key rotation. Synthetic harnesses/fakes do not satisfy target-host evidence.
 - [ ] Before restarting after master-key rotation, operator updates `GATEWAY_MASTER_KEY` in the external service secret store with the same new key; app does not persist secrets into service-manager configuration.
 
 ## M1 — blocked
