@@ -3,7 +3,7 @@
 ## Requirements and startup
 Python 3.11+. `make install` creates a local virtual environment and installs pinned WebAuthn dependencies. Ollama is needed for live local inference. Use the exact model tag available on the target host.
 
-For a fresh local host, set an operator-held master key and a development-only bearer (do not persist these in this repository):
+For a fresh local host, set an operator-held master key and a development-only bearer (do not persist these in this repository). On Unix:
 
 ```sh
 make install
@@ -11,6 +11,17 @@ export GATEWAY_MASTER_KEY="$(python3 -c 'import secrets,base64; print(base64.url
 export ADMIN_DEV_BEARER="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"  # development only
 make init
 make start
+```
+
+On Windows PowerShell (no `make` needed):
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r apps/api/gateway/requirements.txt
+$env:GATEWAY_MASTER_KEY = (& .\.venv\Scripts\python.exe -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('='))")
+$env:ADMIN_DEV_BEARER = (& .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))")  # development only
+.\.venv\Scripts\python.exe -m apps.api.gateway.cli init --db .\state\gateway.sqlite3
+.\.venv\Scripts\python.exe -m apps.api.gateway.server
 ```
 
 `make init` is local CLI-only and one-time. Save owner/free tenant API keys and the owner enrollment code out of band; they are printed once. For a previously initialized early-development database, `python -m apps.api.gateway.cli owner-bootstrap --db ./state/gateway.sqlite3` issues one local enrollment code only if exactly one owner exists and no auth bootstrap was issued.
@@ -23,11 +34,12 @@ Owner login is passkey assertion followed by TOTP. The session token is held in 
 
 ## Inference and tests
 - Ollama is configured only through `GATEWAY_OLLAMA_URL`, which must be HTTP loopback; redirects are refused.
-- `make test` runs unit, contract, security, and protocol-level virtual-authenticator tests. It is not evidence that the browser E2E ran.
-- `make install-test` installs pinned browser-test dependencies. The required CI job must install Chromium with system dependencies, then run the explicit command below. Its runner fails if the exact test is not collected, runs zero tests, or is skipped.
+- `make test` runs unittest discovery but may skip the browser test when `GATEWAY_E2E` is unset; that is not a full-suite pass.
+- `make install-test` installs pinned browser-test dependencies on Unix. On Windows PowerShell, use `py -3.11 -m venv .venv`, then `.\.venv\Scripts\python.exe -m pip install -r apps/api/gateway/requirements.txt -r apps/api/gateway/requirements-test.txt`, followed by `.\.venv\Scripts\python.exe -m playwright install chromium`.
+- The cross-platform no-skip full-suite entrypoint is `.venv/bin/python scripts/run_tests.py` on Unix or `.\.venv\Scripts\python.exe scripts\run_tests.py` in PowerShell. It enables the explicit browser test and exits nonzero if that test is missing, skipped, or fails. Chromium must already be installed.
 - Exact local command after `make install-test` and `GATEWAY_E2E=1` (requires Chromium installed):
   `.venv/bin/python scripts/run_browser_e2e.py tests/security/test_owner_auth_playwright.py::OwnerAuthBrowserE2E::test_virtual_authenticator_enrolls_logs_in_and_steps_up_for_revoke`
-- The explicit CI E2E step name is `Run explicit Playwright browser E2E (no skips allowed)`; it precedes `make test` inside required `test` job.
+- The explicit Linux CI E2E step `Run explicit Playwright browser E2E (no skips allowed)` runs before the no-skip full-suite entrypoint in the required `test` job. Windows CI also runs the browser test through `scripts/run_tests.py` after installing Chromium; only its completed Windows result can establish Windows E2E evidence.
 - CI also compiles, checks whitespace, scans secrets, and audits pinned dependencies. Branch protection is owner-managed.
 - One owner-run target-host verification command is `.venv/bin/python scripts/verify_m0_automatable.py`. It starts GATEWAY against a newly generated disposable SQLite DB, uses ephemeral generated API/admin/master test keys, verifies the configured loopback Ollama model, inference provenance/usage/chains/quota denial/prompt redaction, and runs the disposable master-key rotation/restart test. It prints only PASS/FAIL with redacted evidence and exits nonzero if any check fails. It never reads the installed service DB or uses its credentials. Set `GATEWAY_OLLAMA_MODEL` before running only if the target's installed model differs from the default; the configured model must exist locally in Ollama.
 - Owner-reported admin evidence is recorded as: “Owner reports admin access checked; exact scope and remaining owner-only checks must be listed.” The scope is unspecified. This does not establish real passkey/TOTP enrollment or login, action-bound step-up, recovery, or offline/off-host recovery-code storage; those still require the owner.
