@@ -66,6 +66,13 @@ class GatewayTests(unittest.TestCase):
         except HTTPError as exc:
             return exc.code, exc.headers, json.loads(exc.read())
 
+    def test_connect_context_closes_database_handle(self):
+        connection = self.store.connect()
+        with connection as db:
+            self.assertEqual(db.execute("SELECT 1").fetchone()[0], 1)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            connection.execute("SELECT 1")
+
     def issue_stepup(self, action, session, token):
         now = datetime.now(timezone.utc)
         with self.store.connect() as db:

@@ -3,9 +3,9 @@
 **PR #1 remains OPEN + DRAFT. Continue M0 only. Do not start M1, enable paid providers, merge, or call M0 complete before all evidence below is complete.**
 
 ## M0 implementation and verification
-- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; latest Linux CI on `9811e62` passes.
-- [ ] Diagnose Windows failures from in-step annotations or artifact. Latest run `51153576388`, artifact `17586828206`; old annotation only says exit code 1. The summary parser is now called from the existing Windows test entrypoint (no workflow edit required); verify its annotations on the next CI cycle, then fix only evidence-confirmed causes.
-- [x] Required Linux PR `test` check passed on run `51153576388`: exact E2E annotation confirms `1 collected, 1 run, 0 skipped`; full no-skip entrypoint, compile, whitespace, secret scan, and audit passed.
+- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; latest Linux CI on `a0a85a6` passes.
+- [ ] Verify the SQLite connection-lifecycle fix against Windows CI. Run `51155280250` annotations exposed 1 failure/30 errors; the surfaced tracebacks repeatedly show `PermissionError [WinError 32]` during `TemporaryDirectory` cleanup, consistent with `with storage.connect()` leaving native SQLite handles open. Only five tracebacks were annotated, so the remaining failures are not independently classified. `_ClosingConnection` now closes on context exit, with a regression test and 24 gateway tests passing locally; next CI must prove the Windows suite and E2E pass. Artifact `17588800739` uploaded; download may fail at blob redirect.
+- [x] Required Linux PR `test` check passed on run `51155280250`: exact E2E annotation confirms `1 collected, 1 run, 0 skipped`; full no-skip entrypoint, compile, whitespace, secret scan, and audit passed.
 - [x] Local-only WebAuthn/passkey registration/login, TOTP encrypted at rest, one-use recovery, replay prevention, production startup guards.
 - [x] Fresh 90-second action-bound one-time passkey step-up.
 - [x] Step-up-protected individual and revoke-all tenant API keys; immediate key enforcement.

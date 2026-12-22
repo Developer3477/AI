@@ -27,6 +27,16 @@ def canonical(value: dict[str, Any]) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """Make ``with storage.connect()`` release the SQLite handle on all platforms."""
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+
 class Storage:
     def __init__(self, path: str):
         self.path = path
@@ -34,7 +44,9 @@ class Storage:
         self.initialize()
 
     def connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        db = sqlite3.connect(
+            self.path, timeout=15, isolation_level=None, factory=_ClosingConnection
+        )
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA busy_timeout=15000")
