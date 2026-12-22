@@ -3,9 +3,9 @@
 **PR #1 remains OPEN + DRAFT. Continue M0 only. Do not start M1, enable paid providers, merge, or call M0 complete before all evidence below is complete.**
 
 ## M0 implementation and verification
-- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; Linux local execution currently reaches all 43 tests but cannot pass browser E2E because Chromium is absent in this restricted sandbox.
-- [ ] Diagnose the exact Windows errors from the Windows CI artifact: run the owner's exact unittest command and full entrypoint, preserve complete output, extract first five distinct tracebacks plus final summary, and classify only from the tracebacks. The intended Windows workflow is documented in `docs/ci/github-actions.yml` but awaits the owner's manual application to `.github/workflows/ci.yml`; do not infer Windows results.
-- [ ] Required Linux `test` check rerun on this revision, including explicit Playwright browser E2E with zero skips. Previous green run `50624909316` predates these changes and is not evidence for this revision.
+- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; required Linux CI now passes on head `99841ae`.
+- [ ] Inspect `windows-test-output` artifact (PR run `51145019213`, artifact ID `17582948493`) to extract the first five distinct tracebacks, final summary, failing test names, and evidence-based classifications. Artifact upload succeeded, but download currently returns EOF at GitHub's blob-storage redirect; do not infer root causes.
+- [x] Required Linux PR `test` check passed on run `51145019213`: explicit Playwright E2E annotation confirms `1 collected, 1 run, 0 skipped`; full no-skip entrypoint and all other Linux steps passed.
 - [x] Local-only WebAuthn/passkey registration/login, TOTP encrypted at rest, one-use recovery, replay prevention, production startup guards.
 - [x] Fresh 90-second action-bound one-time passkey step-up.
 - [x] Step-up-protected individual and revoke-all tenant API keys; immediate key enforcement.
