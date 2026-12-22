@@ -3,9 +3,9 @@
 **PR #1 remains OPEN + DRAFT. Continue M0 only. Do not start M1, enable paid providers, merge, or call M0 complete before all evidence below is complete.**
 
 ## M0 implementation and verification
-- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; required Linux CI now passes on head `99841ae`.
-- [ ] Inspect `windows-test-output` artifact (PR run `51145019213`, artifact ID `17582948493`) to extract the first five distinct tracebacks, final summary, failing test names, and evidence-based classifications. Artifact upload succeeded, but download currently returns EOF at GitHub's blob-storage redirect; do not infer root causes.
-- [x] Required Linux PR `test` check passed on run `51145019213`: explicit Playwright E2E annotation confirms `1 collected, 1 run, 0 skipped`; full no-skip entrypoint and all other Linux steps passed.
+- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; required Linux CI passes on latest head `dc4c29c`.
+- [ ] Diagnose Windows failures from annotations on the next run. Previous artifact (run `51145742170`, ID `17584990325`) uploaded but cannot be downloaded here (EOF at GitHub blob redirect); root causes and failing test names remain unknown. Added `scripts/summarize_test_output.py` plus an always-run workflow annotation step; verify it exposes names, final summary, and up to five distinct traceback excerpts, then fix only evidence-confirmed causes.
+- [x] Required Linux PR `test` check passed on run `51145742170`: exact E2E annotation confirms `1 collected, 1 run, 0 skipped`; full no-skip entrypoint and all Linux steps passed.
 - [x] Local-only WebAuthn/passkey registration/login, TOTP encrypted at rest, one-use recovery, replay prevention, production startup guards.
 - [x] Fresh 90-second action-bound one-time passkey step-up.
 - [x] Step-up-protected individual and revoke-all tenant API keys; immediate key enforcement.
