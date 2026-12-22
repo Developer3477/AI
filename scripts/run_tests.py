@@ -2,6 +2,7 @@
 """Cross-platform full test entrypoint; requires the explicit browser E2E to run."""
 from __future__ import annotations
 
+import io
 import os
 import sys
 import unittest
@@ -22,6 +23,18 @@ def _cases(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
             yield item
 
 
+def _emit_windows_annotations(
+    first_run_log: Path, run_output: str, summary_path: str | None
+) -> None:
+    from scripts.summarize_test_output import emit_annotations, read_text
+
+    entries: list[tuple[str, str]] = []
+    if first_run_log.is_file():
+        entries.append((first_run_log.name, read_text(first_run_log)))
+    entries.append(("windows-entrypoint-output.log", run_output))
+    emit_annotations(entries, summary_path)
+
+
 def main() -> int:
     sys.path.insert(0, str(ROOT))
     os.environ["GATEWAY_E2E"] = "1"
@@ -32,13 +45,31 @@ def main() -> int:
     cases = list(_cases(suite))
     browser_cases = [case for case in cases if case.id().endswith(E2E_SUFFIX)]
     if len(browser_cases) != 1:
-        print(
-            f"FAIL: expected exactly one explicit browser E2E in suite; found {len(browser_cases)}",
-            file=sys.stderr,
+        message = (
+            f"FAIL: expected exactly one explicit browser E2E in suite; found {len(browser_cases)}"
         )
+        print(message, file=sys.stderr)
+        if os.name == "nt" and os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+            _emit_windows_annotations(
+                ROOT / "windows-unittest-output.log",
+                message,
+                os.environ.get("GITHUB_STEP_SUMMARY"),
+            )
         return 1
 
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    output_stream = io.StringIO()
+    result = unittest.TextTestRunner(verbosity=2, stream=output_stream).run(suite)
+    run_output = output_stream.getvalue()
+    sys.stderr.write(run_output)
+    sys.stderr.flush()
+
+    if os.name == "nt" and os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+        _emit_windows_annotations(
+            ROOT / "windows-unittest-output.log",
+            run_output,
+            os.environ.get("GITHUB_STEP_SUMMARY"),
+        )
+
     if result.skipped:
         print(f"FAIL: full suite had {len(result.skipped)} skipped test(s)", file=sys.stderr)
         return 1

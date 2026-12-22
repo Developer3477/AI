@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Emit compact GitHub check annotations from unittest output logs.
+"""Emit compact GitHub check annotations from unittest output.
 
-Designed for CI failure diagnosis when the full log/artifact is not directly
-available. The complete logs remain uploaded separately.
+Designed for CI failure diagnosis when the full log/artifact is unavailable.
+Complete logs are preserved by the Windows workflow artifact upload.
 """
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -14,15 +15,16 @@ from typing import Iterable
 
 TRACEBACK_START = "Traceback (most recent call last):"
 FAILURE_LINE = re.compile(r"^(?:ERROR|FAIL):\s+(.+?)\s*$")
-VERBOSE_FAILURE = re.compile(r"^(\S+)\s+\.\.\.\s+(?:ERROR|FAIL)(?:\s|$)")
+VERBOSE_FAILURE = re.compile(r"^(\S+)(?:\s+\([^)]*\))?\s+\.\.\.\s+(?:ERROR|FAIL)(?:\s|$)")
+VERBOSE_SKIP = re.compile(r"^(\S+)(?:\s+\([^)]*\))?\s+\.\.\.\s+skipped(?:\s+(.+))?$")
 SUMMARY_LINE = re.compile(r"^(?:Ran \d+ tests?.*|FAILED(?:\s*\(.*\))?|OK(?:\s*\(.*\))?|(?:PASS|FAIL): full suite\b.*)$")
 
 
-def _read_log(path: Path) -> list[str]:
+def read_text(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").splitlines()
+        return path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
-        return [f"Unable to read {path.name}: {type(exc).__name__}: {exc}"]
+        return f"Unable to read {path.name}: {type(exc).__name__}: {exc}"
 
 
 def _tracebacks(lines: list[str]) -> Iterable[list[str]]:
@@ -43,7 +45,7 @@ def _tracebacks(lines: list[str]) -> Iterable[list[str]]:
 
 
 def _safe_excerpt(block: list[str], limit: int = 1100) -> str:
-    """Keep the traceback header, final frames, and exception, with common secrets redacted."""
+    """Keep traceback header, final frames, and exception; redact labeled secrets."""
     nonblank = [line.strip() for line in block if line.strip()]
     if len(nonblank) > 5:
         excerpt = " | ".join(nonblank[:2] + ["…"] + nonblank[-3:])
@@ -59,22 +61,24 @@ def _safe_excerpt(block: list[str], limit: int = 1100) -> str:
     return excerpt
 
 
-def summarize(paths: list[Path]) -> tuple[list[str], list[str], list[str]]:
+def summarize_entries(entries: list[tuple[str, str]]) -> tuple[list[str], list[str], list[str]]:
     failures: list[str] = []
     summaries: list[str] = []
     tracebacks: list[tuple[str, str, str]] = []
     seen_tb: set[str] = set()
 
-    for path in paths:
-        lines = _read_log(path)
-        label = path.name
+    for label, text in entries:
+        lines = text.replace("\r\n", "\n").splitlines()
         for line in lines:
             match = FAILURE_LINE.match(line)
             verbose = VERBOSE_FAILURE.match(line)
+            skipped = VERBOSE_SKIP.match(line)
             if match:
                 failures.append(f"{label}: {match.group(1)}")
             elif verbose:
                 failures.append(f"{label}: {verbose.group(1)} ({line.rsplit('...', 1)[-1].strip()})")
+            elif skipped:
+                failures.append(f"{label}: {skipped.group(1)} skipped ({skipped.group(2) or 'reason not reported'})")
             if SUMMARY_LINE.match(line.strip()):
                 summaries.append(f"{label}: {line.strip()}")
 
@@ -86,7 +90,6 @@ def summarize(paths: list[Path]) -> tuple[list[str], list[str], list[str]]:
             seen_tb.add(digest)
             tracebacks.append((label, digest[:12], _safe_excerpt(block)))
 
-    # Preserve first-seen order while suppressing duplicate test names/summaries.
     failures = list(dict.fromkeys(failures))
     summaries = list(dict.fromkeys(summaries))
     traceback_lines = [f"{label} [{digest}]: {excerpt}" for label, digest, excerpt in tracebacks[:5]]
@@ -97,21 +100,14 @@ def _command_escape(message: str) -> str:
     return message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
-def main(argv: list[str]) -> int:
-    paths = [Path(arg) for arg in argv[1:]]
-    if not paths:
-        print("Usage: summarize_test_output.py <log> [<log> ...]", file=sys.stderr)
-        return 2
-
-    failures, summaries, tracebacks = summarize(paths)
+def emit_annotations(entries: list[tuple[str, str]], summary_path: str | None = None) -> None:
+    failures, summaries, tracebacks = summarize_entries(entries)
     has_failed_summary = any(
-        line.startswith(("FAILED", "FAIL: full suite"))
-        for path in paths
-        for line in _read_log(path)
+        line.startswith(("FAILED", "FAIL: full suite")) or line.startswith("OK (skipped")
+        for _, text in entries
+        for line in text.replace("\r\n", "\n").splitlines()
     )
     if not failures and not tracebacks and not has_failed_summary and summaries:
-        # Keep a compact success/final-summary annotation as well; it confirms
-        # that the summary step actually read complete captured outputs.
         message = " | ".join(summaries[-4:])
         print(f"::notice title=Windows test output summary::{_command_escape(message)}")
     else:
@@ -126,9 +122,8 @@ def main(argv: list[str]) -> int:
         if not tracebacks:
             print("::error title=Windows traceback summary::No traceback blocks found in captured logs.")
 
-    summary_path = Path(__import__("os").environ.get("GITHUB_STEP_SUMMARY", ""))
-    if str(summary_path) not in ("", "."):
-        with summary_path.open("a", encoding="utf-8") as stream:
+    if summary_path:
+        with Path(summary_path).open("a", encoding="utf-8") as stream:
             stream.write("## Windows unittest output summary\n\n")
             stream.write("### Failure entries\n")
             stream.write("\n".join(f"- `{item}`" for item in failures) or "- None parsed.\n")
@@ -137,6 +132,15 @@ def main(argv: list[str]) -> int:
             stream.write("\n### First five distinct traceback excerpts\n")
             stream.write("\n".join(f"- `{item}`" for item in tracebacks) or "- None parsed.\n")
             stream.write("\n")
+
+
+def main(argv: list[str]) -> int:
+    paths = [Path(arg) for arg in argv[1:]]
+    if not paths:
+        print("Usage: summarize_test_output.py <log> [<log> ...]", file=sys.stderr)
+        return 2
+    entries = [(path.name, read_text(path)) for path in paths]
+    emit_annotations(entries, os.environ.get("GITHUB_STEP_SUMMARY"))
     return 0
 
 

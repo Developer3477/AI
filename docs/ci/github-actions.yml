@@ -92,16 +92,6 @@ jobs:
           $entrypointExitCode = $LASTEXITCODE
           if ($unittestExitCode -ne 0 -or $entrypointExitCode -ne 0) { exit 1 }
 
-      - name: Summarize Windows test failures in annotations
-        if: always()
-        shell: pwsh
-        run: |
-          if (Test-Path .\.venv\Scripts\python.exe) {
-            & .\.venv\Scripts\python.exe scripts\summarize_test_output.py windows-unittest-output.log windows-entrypoint-output.log
-          } else {
-            Write-Host "::error title=Windows test summary unavailable::Virtual environment Python is missing; see dependency installation step."
-          }
-
       - name: Upload complete Windows test output
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
