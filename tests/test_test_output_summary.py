@@ -75,6 +75,11 @@ RuntimeError: password=do-not-print-this
         self.assertIn("::error title=Windows unittest summaries::", output)
         self.assertIn("FAILED (unexpected successes=1)", output)
 
+    def test_missing_final_summary_is_not_reported_as_success(self):
+        output, _ = self.run_summary("test_stalled (tests.example.Tests) ... ok\n")
+        self.assertIn("::error title=Windows unittest summaries::", output)
+        self.assertIn("No final unittest summary line found.", output)
+
 
 if __name__ == "__main__":
     unittest.main()

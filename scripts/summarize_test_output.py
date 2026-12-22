@@ -109,10 +109,10 @@ def main(argv: list[str]) -> int:
         for path in paths
         for line in _read_log(path)
     )
-    if not failures and not tracebacks and not has_failed_summary:
+    if not failures and not tracebacks and not has_failed_summary and summaries:
         # Keep a compact success/final-summary annotation as well; it confirms
-        # that the summary step actually read the captured outputs.
-        message = " | ".join(summaries[-4:]) or "No unittest failure or traceback markers found in captured logs."
+        # that the summary step actually read complete captured outputs.
+        message = " | ".join(summaries[-4:])
         print(f"::notice title=Windows test output summary::{_command_escape(message)}")
     else:
         tests = " | ".join(failures[:15]) or "No unittest failure names parsed; inspect the annotated tracebacks."

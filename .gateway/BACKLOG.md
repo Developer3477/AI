@@ -3,9 +3,9 @@
 **PR #1 remains OPEN + DRAFT. Continue M0 only. Do not start M1, enable paid providers, merge, or call M0 complete before all evidence below is complete.**
 
 ## M0 implementation and verification
-- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; required Linux CI passes on latest head `dc4c29c`.
-- [ ] Diagnose Windows failures from annotations on the next run. Previous artifact (run `51145742170`, ID `17584990325`) uploaded but cannot be downloaded here (EOF at GitHub blob redirect); root causes and failing test names remain unknown. Added `scripts/summarize_test_output.py` plus an always-run workflow annotation step; verify it exposes names, final summary, and up to five distinct traceback excerpts, then fix only evidence-confirmed causes.
-- [x] Required Linux PR `test` check passed on run `51145742170`: exact E2E annotation confirms `1 collected, 1 run, 0 skipped`; full no-skip entrypoint and all Linux steps passed.
+- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; latest Linux CI on `15565da` passes.
+- [ ] Diagnose Windows failures from the new annotations or artifact. Latest PR run `51151219188`, artifact `17587290666`; the real workflow summary-step update awaits owner application because the GitHub App lacks `workflows` permission. Until then root causes and failing tests are unknown; do not guess.
+- [x] Required Linux PR `test` check passed on run `51151219188`: exact E2E annotation confirms `1 collected, 1 run, 0 skipped`; full no-skip entrypoint, compile, whitespace, secret scan, and audit passed.
 - [x] Local-only WebAuthn/passkey registration/login, TOTP encrypted at rest, one-use recovery, replay prevention, production startup guards.
 - [x] Fresh 90-second action-bound one-time passkey step-up.
 - [x] Step-up-protected individual and revoke-all tenant API keys; immediate key enforcement.
