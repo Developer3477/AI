@@ -50,7 +50,7 @@ def _safe_excerpt(block: list[str], limit: int = 1100) -> str:
     else:
         excerpt = " | ".join(nonblank)
     excerpt = re.sub(
-        r"(?i)\b(api[_ -]?key|bearer|token|password|secret|recovery[_ -]?code|master[_ -]?key)\b\s*([:=])\s*[^\s,;]+",
+        r"(?i)([A-Z0-9_]*(?:API[_ -]?KEY|BEARER|TOKEN|PASSWORD|SECRET|RECOVERY[_ -]?CODE|MASTER[_ -]?KEY))\s*([:=])\s*[^\s,;]+",
         r"\1\2[REDACTED]", excerpt,
     )
     excerpt = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}", "Bearer [REDACTED]", excerpt)

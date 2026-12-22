@@ -65,6 +65,16 @@ RuntimeError: password=do-not-print-this
         self.assertIn("password=[REDACTED]", output)
         self.assertNotIn("do-not-print-this", output)
 
+    def test_gateway_master_key_assignment_is_redacted(self):
+        trace = """Traceback (most recent call last):
+  File \"test.py\", line 1, in test
+    raise RuntimeError(\"GATEWAY_MASTER_KEY=never-print-key-material\")
+RuntimeError: GATEWAY_MASTER_KEY=never-print-key-material
+"""
+        output, _ = self.run_summary(trace)
+        self.assertIn("GATEWAY_MASTER_KEY=[REDACTED]", output)
+        self.assertNotIn("never-print-key-material", output)
+
     def test_successful_suite_emits_summary_notice(self):
         output, _ = self.run_summary("Ran 12 tests in 1.0s\n\nOK\n")
         self.assertIn("::notice title=Windows test output summary::", output)
