@@ -3,8 +3,8 @@
 **PR #1 remains OPEN + DRAFT. Continue M0 only. Do not start M1, enable paid providers, merge, or call M0 complete before all evidence below is complete.**
 
 ## M0 implementation and verification
-- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; latest Linux CI on `1e3f9ce` passes.
-- [ ] Diagnose Windows failures from new annotations or artifact. Latest PR run `51151872340`, artifact `17586777004`; annotation update awaits owner application because the GitHub App lacks `workflows` permission. Until output is available, root causes and failing tests are unknown; do not guess.
+- [x] Add a cross-platform no-skip test entrypoint and Windows PowerShell README/runbook instructions; latest Linux CI on `782c1ee` passes.
+- [ ] Diagnose Windows failures from new annotations or artifact. Latest PR run `51152984167`, artifact `17586912045`; annotation update awaits owner application because the GitHub App lacks `workflows` permission. Until output is available, root causes and failing tests are unknown; do not guess.
 - [x] Required Linux PR `test` check passed on run `51151872340`: exact E2E annotation confirms `1 collected, 1 run, 0 skipped`; full no-skip entrypoint, compile, whitespace, secret scan, and audit passed.
 - [x] Local-only WebAuthn/passkey registration/login, TOTP encrypted at rest, one-use recovery, replay prevention, production startup guards.
 - [x] Fresh 90-second action-bound one-time passkey step-up.
