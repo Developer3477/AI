@@ -9,7 +9,7 @@
 - End-to-end request, owner auth, key/tenant/cap/rotation, and launch behavior: [`docs/workflow.md`](../docs/workflow.md).
 - Ordered milestone scope, file ownership, prerequisites, and stop/approval conditions: [`docs/milestones.md`](../docs/milestones.md).
 - Local and GitHub clone/run, configuration, test, and CI guide: [`docs/launch.md`](../docs/launch.md).
-- These are documentation-only Step 1 deliverables. They do not add application code or claim M0 completion. The clean-independent-clone CI smoke is explicitly planned for M2 and is not yet implemented or proven. Current Step 1 must be committed/pushed, CI-checked, and reported before stopping for owner approval; do not begin the next milestone in this turn.
+- These are documentation-only Step 1 deliverables. They do not add application code or claim M0 completion. The clean-independent-clone CI smoke is explicitly planned for M2 and is not yet implemented or proven. Step 1 documentation commit `06c590b` is pushed to PR #1. PR CI run [52760526450](https://github.com/Developer3477/AI/actions/runs/52760526450) passed Linux `test` and Windows `windows-portability`; Linux browser E2E annotation reports 1 collected, 1 run, 0 skipped, and Windows check annotations report both test invocations ran 53 tests and `OK`. The clean-independent-clone CI smoke is planned for M2 and is not implemented or proven. Stop here for owner approval before any next milestone.
 
 ## Implemented and verified in this continuation
 - All owner destructive routes consume a fresh, one-use 90-second step-up bound to the active owner session and exact action.
