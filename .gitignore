@@ -1,0 +1,11 @@
+# Local state, secrets, and runtime artifacts
+state/
+.venv/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
