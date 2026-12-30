@@ -4,6 +4,13 @@
 **Branch/PR:** `arena/9f209aff-ai`, PR #1 OPEN + DRAFT.
 **Freeze:** Continue M0 only. Do not start M1, enable paid providers, merge, or mark M0 complete before live Ollama and owner verification pass.
 
+## Project structure/workflow documentation (Step 1; approval gate pending)
+- Authoritative file inventory and planned M1/M2 path map: [`docs/project-structure.md`](../docs/project-structure.md).
+- End-to-end request, owner auth, key/tenant/cap/rotation, and launch behavior: [`docs/workflow.md`](../docs/workflow.md).
+- Ordered milestone scope, file ownership, prerequisites, and stop/approval conditions: [`docs/milestones.md`](../docs/milestones.md).
+- Local and GitHub clone/run, configuration, test, and CI guide: [`docs/launch.md`](../docs/launch.md).
+- These are documentation-only Step 1 deliverables. They do not add application code or claim M0 completion. The clean-independent-clone CI smoke is explicitly planned for M2 and is not yet implemented or proven. Current Step 1 must be committed/pushed, CI-checked, and reported before stopping for owner approval; do not begin the next milestone in this turn.
+
 ## Implemented and verified in this continuation
 - All owner destructive routes consume a fresh, one-use 90-second step-up bound to the active owner session and exact action.
 - Tenant deletion is a soft delete: sets inactive, revokes all tenant keys, releases open reservations, and preserves ledger/audit history. OWNER-tier tenant deletion is prohibited.
